@@ -139,6 +139,28 @@ python scripts/train.py --data datasets/plants/data.yaml --epochs 50 --imgsz 640
 
 另外两个脚本：`detect_image.py`（命令行批量检测）、`detect_webcam.py`（摄像头实时检测）。
 
+## 测试
+
+前端识别逻辑有一份可复现的单元测试（**不需要浏览器、不需要装依赖**）：
+
+```bash
+node tests/test_engine.js
+```
+
+它用 Node 的 `vm` 加载真实的 `web/js/app.js`，给 `document` / `localStorage` / `fetch` 打最小桩，直接验证三件事：
+
+1. **引擎选择**：自动 / 云端 / 本地 × 有无 Key × 本地是否可用，各种组合的决策；
+2. **结果适配**：本地 YOLOv8 的 `{class, confidence, bbox}` 是否正确映射成与 PlantNet 一致的 schema；
+3. **空结果降级**：没有检测到目标时返回「无法识别」。
+
+预期输出：
+
+```
+结果: 15 通过 / 0 失败
+```
+
+> 测的是真正会跑的那份 `app.js`，不是复制出来的逻辑，所以改坏了会直接测出来。
+
 ## 目录结构
 
 ```
@@ -152,6 +174,7 @@ plant-vision-studio/
 │   ├── js/app.js              # 工作台逻辑（导航、识别、图表、历史）
 │   └── js/detect.js           # 检测页逻辑
 ├── scripts/                   # 训练 / 数据下载 / 命令行检测
+├── tests/test_engine.js       # 前端识别逻辑的单元测试（node 直接跑）
 ├── runs/detect/plant_quick_train/   # 一次冒烟测试的训练产物（曲线 + coco128_smoke_test.pt）
 ├── docs/screenshots/          # 界面截图
 └── requirements.txt
