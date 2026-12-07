@@ -55,6 +55,7 @@ document.addEventListener('DOMContentLoaded', () => {
     initSidebarToggle();
     updateDashboard();
     updateApiStatusUI();
+    checkServiceHealth();
 });
 
 // ═══════════════════════════════════════════════════════════
@@ -262,16 +263,21 @@ async function recognizePlant(imageBase64) {
     if (!apiKey) throw new Error('请先在设置中配置 PlantNet API Key');
 
     // Send base64 to proxy - proxy converts to proper multipart for PlantNet
-    const resp = await fetch(`${PLANTNET.PROXY}/identify`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-            apiKey: apiKey,
-            image: imageBase64,
-            organ: 'auto',
-            lang: 'zh',
-        }),
-    });
+    let resp;
+    try {
+        resp = await fetch(`${PLANTNET.PROXY}/identify`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                apiKey: apiKey,
+                image: imageBase64,
+                organ: 'auto',
+                lang: 'zh',
+            }),
+        });
+    } catch (netErr) {
+        throw new Error('连不上本地服务。请确认已运行 start.bat / app.py，并访问 http://127.0.0.1:5000/（不要直接双击 index.html）');
+    }
 
     if (!resp.ok) {
         const errData = await resp.json().catch(() => ({}));
@@ -1250,6 +1256,44 @@ function updateApiStatusUI() {
         badge.textContent = ok ? '已配置' : '未配置';
         badge.style.background = ok ? 'var(--green-pale)' : 'var(--rose-pale)';
         badge.style.color = ok ? 'var(--green)' : 'var(--rose)';
+    }
+}
+
+// ─── 服务连通性检查 ──────────────────────────────────────
+// 直接双击 index.html（file://）时，接口请求会被浏览器拦截，这里给出明确提示
+function showServiceBanner(message) {
+    if (document.getElementById('serviceBanner')) return;
+    const bar = document.createElement('div');
+    bar.id = 'serviceBanner';
+    bar.style.cssText = [
+        'position:fixed', 'top:0', 'left:0', 'right:0', 'z-index:9999',
+        'background:#E53E3E', 'color:#fff', 'padding:10px 16px',
+        'font-size:14px', 'line-height:1.6', 'box-shadow:0 2px 8px rgba(0,0,0,.25)',
+    ].join(';');
+    bar.innerHTML = message;
+    document.body.appendChild(bar);
+    document.body.style.paddingTop = '52px';
+}
+
+async function checkServiceHealth() {
+    if (IS_FILE_PROTOCOL) {
+        showServiceBanner(
+            '⚠️ 当前是直接打开 HTML 文件（file://），接口无法调用。<br>' +
+            '请运行 <b>start.bat</b>（或 <code>python app.py</code>），然后访问 ' +
+            '<b>http://127.0.0.1:5000/</b>。'
+        );
+        return false;
+    }
+    try {
+        const resp = await fetch('/api/health', { cache: 'no-store' });
+        if (!resp.ok) throw new Error(String(resp.status));
+        return true;
+    } catch (err) {
+        showServiceBanner(
+            '⚠️ 连不上本地服务（/api/health）。<br>' +
+            '请确认服务已启动，并从这个地址访问：<b>http://127.0.0.1:5000/</b>'
+        );
+        return false;
     }
 }
 

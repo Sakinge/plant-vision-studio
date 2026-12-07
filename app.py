@@ -177,6 +177,18 @@ def api_models():
     return jsonify({"models": scan_models(), "default": get_default_model()})
 
 
+@app.get("/api/health")
+def api_health():
+    """前端启动时探测本地服务是否可达（直接双击 index.html 时会失败）"""
+    return jsonify({
+        "ok": True,
+        "engines": {
+            "local_yolo": YOLO is not None,
+            "plantnet_proxy": True,
+        },
+    })
+
+
 @app.post("/api/detect")
 def api_detect():
     if "image" not in request.files:

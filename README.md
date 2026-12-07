@@ -155,6 +155,32 @@ Chart.js、Font Awesome、Google Fonts 都从 CDN 加载，离线环境下页面
 
 识别历史、设置都存在 `localStorage`，清缓存会丢，没有后端数据库。
 
+## 常见问题
+
+**Q：页面能打开，但一点识别就提示"连不上本地服务"？**
+
+说明你是**直接双击 `index.html`** 打开的（地址栏是 `file:///...`）。这种打开方式下浏览器不允许发接口请求。
+正确做法：
+
+```bash
+python app.py          # 或双击 start.bat
+# 然后访问 http://127.0.0.1:5000/
+```
+
+页面启动时会探测 `/api/health`，连不上会在顶部弹出红色横幅告诉你原因。
+
+**Q：填了 PlantNet Key，但提示"API Key 无效 / Bad token"？**
+
+先用「设置 → 测试连接」验证一下，它实际请求的是 PlantNet 的 `/v2/projects`：
+
+- 返回 `401` → Key 本身有问题：请到 [plantnet.org](https://plantnet.org) 确认 Key 是否启用、有没有复制多空格；
+- 返回 `200` → Key 可用，识别失败就是别的原因（比如免费额度用完，会返回 `429`）。
+
+**Q：`/api/detect` 返回"未安装 ultralytics"？**
+
+本地检测引擎需要额外依赖：`pip install ultralytics`（会自动装 PyTorch，约几百 MB）。
+没装时工作台照常可用，只是本地检测页不可用。
+
 ## 来源与版权
 
 | 内容 | 来源 | 许可证 |
