@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# 运行产物
+uploads/
+outputs/
+datasets/
+dataset.zip
+
+# 训练产生的中间权重（保留 runs/**/best.pt）
+runs/**/weights/last.pt
+*.pt.tmp
+wandb/
+
+# 密钥
+.env
+.env.*
+*.key
+
+# 编辑器 / 系统
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
