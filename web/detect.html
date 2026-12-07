@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>本地目标检测 · YOLOv8</title>
+    <link rel="stylesheet" href="css/detect.css">
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌿</text></svg>">
+</head>
+<body>
+
+<!-- ========== Header ========== -->
+<header class="header">
+    <div class="header-content">
+        <h1>🔍 本地目标检测 <span style="font-size:.55em;opacity:.75;">YOLOv8</span></h1>
+        <p>本地模型推理，不依赖云端接口 &nbsp;·&nbsp; <a href="/" style="color:#fff;text-decoration:underline;">← 返回 PlantVision 工作台</a></p>
+    </div>
+</header>
+
+<!-- ========== Controls ========== -->
+<div class="controls-bar">
+    <div class="control-group">
+        <label for="model-select">🧠 模型:</label>
+        <select id="model-select">
+            <option value="">加载中...</option>
+        </select>
+    </div>
+    <div class="control-group">
+        <label for="conf-slider">🎯 置信度阈值:</label>
+        <input type="range" id="conf-slider" min="5" max="95" value="25" step="5">
+        <span class="confidence-value" id="conf-value">0.25</span>
+    </div>
+</div>
+
+<!-- ========== Main Content ========== -->
+<div class="container">
+
+    <!-- Left: Upload Area -->
+    <div class="card" id="upload-card">
+        <div class="card-title">📤 上传图片</div>
+        <div class="upload-zone" id="upload-zone">
+            <div class="upload-icon">🖼️</div>
+            <h3>拖拽图片到这里</h3>
+            <p class="hint">或点击选择文件 &nbsp;|&nbsp; 支持 JPG / PNG / WEBP</p>
+            <p class="hint" style="margin-top:2px;">也可以 Ctrl+V 粘贴图片</p>
+            <input type="file" id="file-input" accept="image/*">
+        </div>
+        <!-- Loading -->
+        <div class="loading-overlay hidden" id="loading-overlay">
+            <div class="spinner"></div>
+            <p class="loading-text">AI 正在分析...</p>
+        </div>
+        <!-- Preview -->
+        <div class="preview-container hidden" id="preview-container">
+            <div class="preview-box">
+                <div class="preview-label">📷 原始图片</div>
+                <img id="original-img" src="" alt="原始图片">
+            </div>
+            <div class="preview-box">
+                <div class="preview-label">🔍 检测结果</div>
+                <img id="detected-img" src="" alt="检测结果">
+            </div>
+        </div>
+    </div>
+
+    <!-- Right: Results -->
+    <div class="card" id="results-card">
+        <div class="card-title">📊 检测结果 <span id="result-count" style="font-weight:400;color:var(--gray-400);"></span></div>
+
+        <!-- Empty state -->
+        <div class="empty-state" id="empty-state">
+            <div class="icon">🔬</div>
+            <p>上传一张植物图片开始识别</p>
+        </div>
+
+        <!-- Results -->
+        <ul class="detection-list hidden" id="detection-list"></ul>
+
+        <!-- No detections -->
+        <div class="empty-state hidden" id="no-detection-state">
+            <div class="icon">🤔</div>
+            <p>未检测到植物目标</p>
+            <p style="font-size:.82rem;margin-top:4px;">试试降低置信度阈值</p>
+        </div>
+    </div>
+
+</div>
+
+<div class="footer">Powered by YOLOv8 &bull; CPU Inference</div>
+
+<script src="js/detect.js"></script>
+</body>
+</html>
