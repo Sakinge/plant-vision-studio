@@ -1,0 +1,171 @@
+# PlantVision Studio · 植物识别工作台
+
+> 一个 Flask 服务，两个识别引擎：**云端物种识别**（PlantNet API）+ **本地目标检测**（YOLOv8）。
+> 前端是一套 5 页的单页应用，带 10+ 个 Chart.js 图表、识别历史与数据统计。
+
+<!-- 截图待补：截好后把下面的注释换成图片，文件名见 docs/screenshots/README.md -->
+<!--
+![控制面板](docs/screenshots/01-dashboard.png)
+![智能识别](docs/screenshots/02-recognize.png)
+-->
+
+---
+
+## 它是什么
+
+| 引擎 | 做什么 | 依赖 | 状态 |
+|---|---|---|---|
+| ☁️ **云端物种识别** | 上传植物照片 → 返回物种学名、置信度、相似图 | PlantNet 免费 API（需自备 Key） | 需联网 + Key |
+| 🔍 **本地目标检测** | 上传图片 → YOLOv8 画框、返回类别/置信度/坐标 | 本地 PyTorch，CPU 可跑 | 开箱即用 |
+
+两个引擎共用同一个服务、同一套前端：
+
+```
+浏览器
+  ├── GET  /            → PlantVision 工作台（控制面板 / 识别 / 历史 / 分析 / 百科 / 设置）
+  ├── GET  /detect      → 本地目标检测页（YOLOv8）
+  │
+  ├── POST /api/plantnet/identify  → Flask 转发 → my-api.plantnet.org
+  ├── POST /api/plantnet/test      → 校验 Key 是否可用
+  ├── POST /api/detect             → 本地 YOLOv8 推理
+  └── GET  /api/models             → 可用模型列表
+```
+
+前端的请求全部是**同源相对路径**，所以原来的本地代理服务（`server.py`，145 行）被合并进 Flask 后，前端一行代码都不用改。
+
+## 功能
+
+**工作台（`/`）**
+
+- 控制面板：识别总数、平均置信度、近 7 日趋势等统计卡片 + Chart.js 图表
+- 智能识别：上传 / 摄像头拍照 → 调 PlantNet → 结果卡片（学名、俗名、置信度、相似图、百科链接）
+- 识别历史：localStorage 持久化、搜索、分页、导入 / 导出 JSON
+- 数据分析：类目分布、置信度分布、月度热力图等 10+ 图表
+- 植物百科：内置常见植物条目
+- 设置：填写 / 校验 PlantNet API Key、主题、清除数据
+
+**本地检测（`/detect`）**
+
+- 拖拽 / 点击 / `Ctrl+V` 粘贴上传
+- 模型下拉切换（3 个官方预训练 + 仓库内训练权重自动扫描）
+- 置信度阈值滑块（0.05 ~ 0.95）
+- 原图与标注图左右对比、检测结果列表、推理耗时
+
+## 快速开始
+
+```bash
+# 1. 安装依赖
+pip install -r requirements.txt
+
+# 2. 启动（默认 5000 端口）
+python app.py
+
+# 3. 打开浏览器
+#    工作台    http://127.0.0.1:5000/
+#    本地检测  http://127.0.0.1:5000/detect
+```
+
+首次做本地检测时，ultralytics 会自动下载 `yolov8n.pt`（约 6 MB）。
+
+### 用云端识别
+
+1. 到 [plantnet.org](https://plantnet.org) 免费申请 API Key；
+2. 打开工作台 → 左侧「设置」→ 填入 Key → 点「测试连接」；
+3. 回到「智能识别」上传照片即可。
+
+> Key 只存在浏览器的 `localStorage` 里，请求时由前端传给 Flask，再由 Flask 带在 `api-key` 参数上转发给 PlantNet —— **不会写进仓库，也不会落到服务端磁盘**。
+
+## 接口
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| `GET` | `/api/models` | 返回可用模型列表与默认模型 |
+| `POST` | `/api/detect` | `form-data`：`image`（必填）、`conf`（可选，0.01~0.95）、`model`（可选）；返回 base64 标注图 + 检测框数组 |
+| `POST` | `/api/plantnet/test` | JSON：`{apiKey}`；返回 `{status}` |
+| `POST` | `/api/plantnet/identify` | JSON：`{apiKey, image(DataURL), organ, lang}`；原样转发 PlantNet 响应 |
+
+`/api/detect` 返回示例：
+
+```json
+{
+  "success": true,
+  "image_base64": "data:image/jpeg;base64,...",
+  "detections": [
+    {"class": "potted plant", "confidence": 0.87, "bbox": [120.0, 88.0, 402.0, 366.0]}
+  ],
+  "count": 1,
+  "inference_time": 0.42
+}
+```
+
+## 训练自己的模型
+
+```bash
+# 1. 从 Roboflow 下载数据集（需要自己的 API Key，走环境变量）
+set ROBOFLOW_API_KEY=你的Key
+python scripts/download_dataset.py
+
+# 2. 训练
+python scripts/train.py --data datasets/plants/data.yaml --epochs 50 --imgsz 640
+
+# 3. 训练完 best.pt 会落在 runs/detect/train*/weights/，
+#    重启 app.py 后会自动出现在前端模型下拉框里
+```
+
+另外两个脚本：`detect_image.py`（命令行批量检测）、`detect_webcam.py`（摄像头实时检测）。
+
+## 目录结构
+
+```
+plant-vision-studio/
+├── app.py                     # Flask：静态页 + 本地检测 API + PlantNet 代理
+├── web/                       # 前端（普通 HTML/CSS/JS，不走模板引擎）
+│   ├── index.html             # 工作台（5 个页面区块）
+│   ├── detect.html            # 本地检测页
+│   ├── css/style.css          # 工作台样式
+│   ├── css/detect.css         # 检测页样式
+│   ├── js/app.js              # 工作台逻辑（导航、识别、图表、历史）
+│   └── js/detect.js           # 检测页逻辑
+├── scripts/                   # 训练 / 数据下载 / 命令行检测
+├── runs/detect/plant_quick_train/   # 一次冒烟测试的训练产物（曲线 + best.pt）
+├── docs/screenshots/          # 界面截图
+└── requirements.txt
+```
+
+## ⚠️ 诚实说明（重要）
+
+**1. 仓库里的 `best.pt` 不是植物检测模型**
+
+它是用 `yolov8n.pt` 在 **coco128** 上跑 **5 个 epoch**（imgsz=320、CPU、batch=8）的**冒烟测试权重**，目的是验证「训练 → 产出权重 → Web 推理」这条链路能跑通。
+`datasets/` 没有随仓库提供，**我没有真正训练过植物检测模型**，所以本仓库不提供任何"植物检测准确率 / mAP"数字。
+
+想看到"框出植物"的效果，两个办法：
+- 用官方预训练 `yolov8n.pt` —— 里面有 `potted plant` 这一 COCO 类别；
+- 或者按上一节用 Roboflow 数据集自己训练一个植物模型。
+
+**2. 云端识别是第三方 API，不是我训的模型**
+
+物种识别能力全部来自 PlantNet，免费额度有限；没有 Key 时只有界面可以看，识别会报错。
+
+**3. 前端依赖 CDN**
+
+Chart.js、Font Awesome、Google Fonts 都从 CDN 加载，离线环境下页面样式和图表会缺失。
+
+**4. 数据存在浏览器里**
+
+识别历史、设置都存在 `localStorage`，清缓存会丢，没有后端数据库。
+
+## 来源与版权
+
+| 内容 | 来源 | 许可证 |
+|---|---|---|
+| 本地检测框架 | [Ultralytics YOLOv8](https://github.com/ultralytics/ultralytics) | **AGPL-3.0** |
+| 云端识别 | [PlantNet API](https://plantnet.org) | 第三方服务条款 |
+| 图表 / 图标 | Chart.js · Font Awesome | MIT · CC BY 4.0 / OFL |
+| Flask 服务、前端页面、训练脚本 | 本项目 | MIT（见 [LICENSE](LICENSE)） |
+
+> 本仓库代码可用 MIT，但它依赖并封装了 AGPL-3.0 的 YOLOv8，若整体对外分发请遵守 AGPL 的要求。
+
+## 许可
+
+[MIT License](LICENSE) —— 由我编写的代码与文档可自由使用，保留版权声明即可。
