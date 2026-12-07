@@ -1,0 +1,1487 @@
+/* ============================================================
+   PlantVision Pro - Main Application
+   Powered by Pl@ntNet API (Free)
+   ============================================================ */
+
+// ─── Constants ───────────────────────────────────────────
+const STORAGE_KEYS = {
+    HISTORY: 'plantvision_history',
+    ENCYCLOPEDIA: 'plantvision_encyclopedia',
+    SETTINGS: 'plantvision_settings',
+};
+
+// PlantNet API via local proxy (server.py forwards to my-api.plantnet.org)
+const PLANTNET = {
+    PROXY: '/api/plantnet',
+    PROJECT: 'all',
+};
+
+// Detect if running from file:// (API calls will be blocked by browser)
+const IS_FILE_PROTOCOL = window.location.protocol === 'file:';
+
+const CHART_COLORS = [
+    '#0B6E4F', '#3DA87A', '#F7B32B', '#4299E1', '#E53E3E',
+    '#805AD5', '#38B2AC', '#ED8936', '#48BB78', '#667EEA',
+];
+
+// ─── State ───────────────────────────────────────────────
+const state = {
+    currentSection: 'dashboard',
+    currentImageBase64: null,   // base64 for preview & history thumbnail
+    currentImageFile: null,     // File object for API upload
+    currentResults: null,       // last API result
+    isRecognizing: false,
+    settings: {
+        apiKey: '',
+    },
+};
+
+// ─── DOM Refs Cache ──────────────────────────────────────
+const $ = (sel, ctx = document) => ctx.querySelector(sel);
+const $$ = (sel, ctx = document) => [...ctx.querySelectorAll(sel)];
+
+// ─── Initialize ──────────────────────────────────────────
+document.addEventListener('DOMContentLoaded', () => {
+    loadSettings();
+    initNavigation();
+    initUpload();
+    initRecognize();
+    initHistory();
+    initAnalytics();
+    initEncyclopedia();
+    initSettings();
+    initModals();
+    initSearch();
+    initSidebarToggle();
+    updateDashboard();
+    updateApiStatusUI();
+});
+
+// ═══════════════════════════════════════════════════════════
+//  NAVIGATION
+// ═══════════════════════════════════════════════════════════
+function initNavigation() {
+    $$('.nav-item').forEach(item => {
+        item.addEventListener('click', (e) => {
+            if (!item.dataset.section) return;   // 外链（如「本地检测」）交给浏览器跳转
+            e.preventDefault();
+            navigateTo(item.dataset.section);
+        });
+    });
+
+    window.addEventListener('hashchange', () => {
+        const hash = window.location.hash.slice(1) || 'dashboard';
+        navigateTo(hash, true);
+    });
+
+    if (window.location.hash) {
+        const initial = window.location.hash.slice(1);
+        if (['dashboard','recognize','history','analytics','encyclopedia','settings'].includes(initial)) {
+            navigateTo(initial, true);
+        }
+    }
+}
+
+function navigateTo(section, fromHash = false) {
+    if (state.currentSection === section && !fromHash) return;
+    state.currentSection = section;
+
+    $$('.nav-item').forEach(item => {
+        item.classList.toggle('active', item.dataset.section === section);
+    });
+
+    $$('.section').forEach(sec => sec.classList.remove('active'));
+    const target = document.getElementById(`section-${section}`);
+    if (target) target.classList.add('active');
+
+    const titles = {
+        dashboard: '控制面板',
+        recognize: '智能识别',
+        history: '识别历史',
+        analytics: '数据分析',
+        encyclopedia: '植物百科',
+        settings: '系统设置',
+    };
+    const titleEl = document.getElementById('pageTitle');
+    if (titleEl) titleEl.textContent = titles[section] || section;
+
+    if (!fromHash) window.location.hash = section;
+
+    if (section === 'dashboard') updateDashboard();
+    if (section === 'history') renderHistory();
+    if (section === 'analytics') renderAllAnalytics();
+    if (section === 'encyclopedia') renderEncyclopedia();
+    if (section === 'settings') updateSettingsInfo();
+
+    document.getElementById('sidebar')?.classList.remove('mobile-open');
+}
+
+// ═══════════════════════════════════════════════════════════
+//  UPLOAD HANDLING
+// ═══════════════════════════════════════════════════════════
+function initUpload() {
+    document.getElementById('btnHeroUpload')?.addEventListener('click', () => {
+        document.getElementById('heroFileInput')?.click();
+    });
+
+    document.getElementById('btnHeroCamera')?.addEventListener('click', () => {
+        document.getElementById('cameraInput')?.click();
+    });
+
+    document.getElementById('heroFileInput')?.addEventListener('change', (e) => {
+        if (e.target.files[0]) {
+            handleFileSelect(e.target.files[0]);
+            navigateTo('recognize');
+        }
+    });
+
+    document.getElementById('cameraInput')?.addEventListener('change', (e) => {
+        if (e.target.files[0]) {
+            handleFileSelect(e.target.files[0]);
+            navigateTo('recognize');
+        }
+    });
+
+    document.getElementById('btnUploadSelect')?.addEventListener('click', () => {
+        document.getElementById('recognizeFileInput')?.click();
+    });
+
+    document.getElementById('recognizeFileInput')?.addEventListener('change', (e) => {
+        if (e.target.files[0]) handleFileSelect(e.target.files[0]);
+    });
+
+    // Drag & Drop on upload zone
+    const uploadZone = document.getElementById('uploadZone');
+    if (uploadZone) {
+        uploadZone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            uploadZone.classList.add('drag-over');
+        });
+        uploadZone.addEventListener('dragleave', () => {
+            uploadZone.classList.remove('drag-over');
+        });
+        uploadZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            uploadZone.classList.remove('drag-over');
+            const file = e.dataTransfer.files[0];
+            if (file && file.type.startsWith('image/')) handleFileSelect(file);
+        });
+    }
+
+    // Drag & Drop on hero area
+    const heroUpload = document.getElementById('heroUpload');
+    if (heroUpload) {
+        heroUpload.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            heroUpload.style.borderColor = 'var(--primary-light)';
+            heroUpload.style.background = 'var(--primary-paler)';
+        });
+        heroUpload.addEventListener('dragleave', () => {
+            heroUpload.style.borderColor = '';
+            heroUpload.style.background = '';
+        });
+        heroUpload.addEventListener('drop', (e) => {
+            e.preventDefault();
+            heroUpload.style.borderColor = '';
+            heroUpload.style.background = '';
+            const file = e.dataTransfer.files[0];
+            if (file && file.type.startsWith('image/')) {
+                handleFileSelect(file);
+                navigateTo('recognize');
+            }
+        });
+    }
+
+    document.getElementById('btnReupload')?.addEventListener('click', resetUpload);
+    document.getElementById('previewImage')?.addEventListener('click', () => {
+        if (state.currentImageBase64) showLightbox(state.currentImageBase64);
+    });
+}
+
+function handleFileSelect(file) {
+    if (!file.type.startsWith('image/')) {
+        showToast('请选择图片文件', 'warning');
+        return;
+    }
+
+    // Store the file for API upload (PlantNet uses multipart)
+    state.currentImageFile = file;
+
+    const reader = new FileReader();
+    reader.onload = (e) => {
+        state.currentImageBase64 = e.target.result;
+
+        const preview = document.getElementById('uploadPreview');
+        const placeholder = document.getElementById('uploadPlaceholder');
+        const previewImg = document.getElementById('previewImage');
+
+        if (preview && placeholder && previewImg) {
+            previewImg.src = state.currentImageBase64;
+            preview.style.display = 'block';
+            placeholder.style.display = 'none';
+        }
+
+        const btn = document.getElementById('btnRecognize');
+        if (btn) btn.disabled = false;
+    };
+    reader.readAsDataURL(file);
+}
+
+function resetUpload() {
+    state.currentImageBase64 = null;
+    state.currentImageFile = null;
+    state.currentResults = null;
+
+    const preview = document.getElementById('uploadPreview');
+    const placeholder = document.getElementById('uploadPlaceholder');
+    if (preview && placeholder) {
+        preview.style.display = 'none';
+        placeholder.style.display = '';
+    }
+
+    const btn = document.getElementById('btnRecognize');
+    if (btn) btn.disabled = true;
+
+    const resultsBody = document.getElementById('resultsBody');
+    if (resultsBody) {
+        resultsBody.innerHTML = `<div class="empty-state">
+            <i class="fas fa-flask"></i><p>等待识别</p><span>上传图片并点击"开始识别"</span></div>`;
+    }
+
+    const resultCharts = document.getElementById('resultCharts');
+    if (resultCharts) resultCharts.style.display = 'none';
+
+    $$('input[type="file"]').forEach(input => { input.value = ''; });
+}
+
+// ═══════════════════════════════════════════════════════════
+//  PLANTNET API via local proxy (sends base64, proxy handles multipart)
+// ═══════════════════════════════════════════════════════════
+async function recognizePlant(imageBase64) {
+    const apiKey = state.settings.apiKey;
+    if (!apiKey) throw new Error('请先在设置中配置 PlantNet API Key');
+
+    // Send base64 to proxy - proxy converts to proper multipart for PlantNet
+    const resp = await fetch(`${PLANTNET.PROXY}/identify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            apiKey: apiKey,
+            image: imageBase64,
+            organ: 'auto',
+            lang: 'zh',
+        }),
+    });
+
+    if (!resp.ok) {
+        const errData = await resp.json().catch(() => ({}));
+        const msg = typeof errData === 'string' ? errData : (errData.message || errData.error || '');
+        if (resp.status === 401 || resp.status === 403)
+            throw new Error(msg || 'API Key 无效');
+        if (resp.status === 429)
+            throw new Error('今日 500 次额度已用完');
+        throw new Error(msg || `识别失败 (HTTP ${resp.status})`);
+    }
+
+    const data = await resp.json();
+    const plants = (data.results || []).slice(0, 10);
+
+    if (plants.length === 0) {
+        return { results: [{ name: '无法识别', score: 0, scientificName: '', family: '', genus: '', description: '' }] };
+    }
+
+    const mapped = plants.map(p => {
+        const s = p.species || {};
+        return {
+            name: s.scientificNameWithoutAuthor || '未知',
+            commonNames: s.commonNames || [],
+            scientificName: s.scientificNameWithoutAuthor || '',
+            score: p.score || 0,
+            family: s.family?.scientificName || '',
+            genus: s.genus?.scientificName || '',
+            description: p.gbif?.id ? `GBIF ID: ${p.gbif.id}` : '',
+            gbifId: p.gbif?.id || null,
+        };
+    });
+
+    return { results: mapped, bestMatch: data.bestMatch || '' };
+}
+
+// ═══════════════════════════════════════════════════════════
+//  RECOGNIZE FLOW
+// ═══════════════════════════════════════════════════════════
+function initRecognize() {
+    document.getElementById('btnRecognize')?.addEventListener('click', startRecognition);
+}
+
+async function startRecognition() {
+    if (!state.currentImageBase64) {
+        showToast('请先上传植物图片', 'warning');
+        return;
+    }
+    if (!state.settings.apiKey) {
+        showToast('请先在"系统设置"中配置 PlantNet API Key', 'warning');
+        navigateTo('settings');
+        return;
+    }
+    if (state.isRecognizing) return;
+
+    state.isRecognizing = true;
+    showLoading('正在识别植物...');
+
+    try {
+        const result = await recognizePlant(state.currentImageBase64);
+        state.currentResults = result;
+        displayResults(result);
+        saveToHistory(result);
+        updateDashboard();
+        showToast('识别完成！', 'success');
+    } catch (err) {
+        console.error('Recognition error:', err);
+        showToast(`识别失败: ${err.message}`, 'error');
+    } finally {
+        state.isRecognizing = false;
+        hideLoading();
+    }
+}
+
+function displayResults(result) {
+    const resultsBody = document.getElementById('resultsBody');
+    if (!resultsBody) return;
+
+    const plants = result.results || [];
+
+    if (plants.length === 0 || plants[0].name === '无法识别') {
+        resultsBody.innerHTML = `<div class="empty-state">
+            <i class="fas fa-question-circle"></i><p>未识别到植物</p><span>请尝试更清晰的照片</span></div>`;
+        return;
+    }
+
+    const bestMatch = result.bestMatch || '';
+
+    resultsBody.innerHTML = `
+        ${bestMatch ? `<div style="padding:4px 0 8px;font-size:14px;color:var(--primary);font-weight:600;text-align:center;">
+            <i class="fas fa-star"></i> 最佳匹配: ${bestMatch}</div>` : ''}
+        ${plants.map((plant, i) => {
+            const rankClass = i === 0 ? 'rank-1' : i === 1 ? 'rank-2' : i === 2 ? 'rank-3' : 'rank-other';
+            const score = (plant.score * 100).toFixed(1);
+            const fillClass = score >= 80 ? 'fill-high' : score >= 50 ? 'fill-mid' : 'fill-low';
+            const cn = (plant.commonNames || []).slice(0, 2).join(', ');
+            const detail = [cn, plant.family ? `科: ${plant.family}` : '', plant.genus ? `属: ${plant.genus}` : ''].filter(Boolean).join(' | ');
+            return `
+            <div class="result-item ${i === 0 ? 'top-match' : ''}" data-index="${i}">
+                <div class="result-rank ${rankClass}">${i + 1}</div>
+                <div class="result-name">
+                    ${plant.name}
+                    ${cn ? `<span style="display:block;font-size:11px;color:var(--primary);">${cn}</span>` : ''}
+                </div>
+                <div class="result-score-bar">
+                    <div class="result-score-fill ${fillClass}" style="width:${score}%"></div>
+                </div>
+                <div class="result-score-text">${score}%</div>
+            </div>
+            ${detail ? `<div class="baike-info">${detail}</div>` : ''}
+            ${plant.gbifId ? `<div class="baike-info"><a href="https://www.gbif.org/species/${plant.gbifId}" target="_blank">GBIF 物种详情 →</a></div>` : ''}
+        `;
+        }).join('')}
+    `;
+
+    renderResultCharts(plants);
+
+    $$('.result-item', resultsBody).forEach(item => {
+        item.addEventListener('click', () => {
+            showPlantDetail(plants[parseInt(item.dataset.index)]);
+        });
+    });
+}
+
+function renderResultCharts(plants) {
+    const container = document.getElementById('resultCharts');
+    if (!container) return;
+    container.style.display = 'grid';
+
+    destroyChart('chartConfidence');
+    destroyChart('chartMatchBar');
+
+    const labels = plants.map(p => p.name || 'Unknown');
+    const scores = plants.map(p => p.score * 100);
+    const bgColors = CHART_COLORS.slice(0, plants.length);
+
+    // 1. Confidence Doughnut
+    new Chart(document.getElementById('chartConfidence'), {
+        type: 'doughnut',
+        data: {
+            labels,
+            datasets: [{
+                data: scores,
+                backgroundColor: bgColors.map(c => c + 'CC'),
+                borderColor: bgColors,
+                borderWidth: 2,
+            }],
+        },
+        options: {
+            responsive: true, maintainAspectRatio: false,
+            plugins: {
+                legend: { position: 'bottom', labels: { padding: 16, usePointStyle: true, font: { size: 10 } } },
+                title: { display: true, text: 'AI 置信度', font: { size: 13, weight: '600' } },
+            },
+        },
+    });
+
+    // 2. Bar Chart
+    new Chart(document.getElementById('chartMatchBar'), {
+        type: 'bar',
+        data: {
+            labels,
+            datasets: [{
+                label: '置信度 (%)',
+                data: scores,
+                backgroundColor: bgColors.map(c => c + '99'),
+                borderColor: bgColors,
+                borderWidth: 1, borderRadius: 6,
+            }],
+        },
+        options: {
+            indexAxis: 'y', responsive: true, maintainAspectRatio: false,
+            scales: { x: { max: 100, ticks: { callback: v => v + '%' } }, y: { grid: { display: false } } },
+            plugins: { legend: { display: false } },
+        },
+    });
+}
+
+function showPlantDetail(plant) {
+    const detailBody = document.getElementById('detailBody');
+    const modal = document.getElementById('detailModal');
+    if (!detailBody || !modal) return;
+
+    const score = (plant.score * 100).toFixed(1);
+    const scoreColor = score >= 80 ? 'var(--green)' : score >= 50 ? 'var(--amber)' : 'var(--rose)';
+    const cn = (plant.commonNames || []).join(', ');
+
+    detailBody.innerHTML = `
+        <div style="text-align:center;margin-bottom:20px;">
+            <div style="font-size:56px;margin-bottom:8px;">🌿</div>
+            <h2 style="font-size:24px;">${plant.scientificName || plant.name}</h2>
+            ${cn ? `<p style="color:var(--text-secondary);font-size:14px;">俗名: ${cn}</p>` : ''}
+            <div style="display:inline-block;padding:6px 20px;border-radius:20px;font-weight:700;font-size:18px;margin-top:8px;
+                background:${score >= 80 ? 'var(--green-pale)' : score >= 50 ? 'var(--amber-pale)' : 'var(--rose-pale)'};
+                color:${scoreColor};">
+                置信度: ${score}%
+            </div>
+        </div>
+        <div style="background:var(--bg-input);border-radius:12px;padding:20px;margin-bottom:16px;">
+            <h4 style="margin-bottom:12px;"><i class="fas fa-sitemap"></i> 科学分类</h4>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;font-size:14px;">
+                <div><span style="color:var(--text-muted);">科:</span> ${plant.family || '未知'}</div>
+                <div><span style="color:var(--text-muted);">属:</span> ${plant.genus || '未知'}</div>
+                <div><span style="color:var(--text-muted);">学名:</span> <i>${plant.scientificName || '未知'}</i></div>
+            </div>
+        </div>
+        <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
+            ${plant.gbifId ? `<a href="https://www.gbif.org/species/${plant.gbifId}" target="_blank" class="btn-primary"><i class="fas fa-database"></i> GBIF 数据库</a>` : ''}
+            <a href="https://www.google.com/search?q=${encodeURIComponent(plant.scientificName || plant.name)}+plant" target="_blank" class="btn-outline"><i class="fas fa-search"></i> 搜索</a>
+            <a href="https://baike.baidu.com/item/${encodeURIComponent(plant.name)}" target="_blank" class="btn-outline"><i class="fas fa-book"></i> 百度百科</a>
+            <button class="btn-outline" onclick="document.getElementById('detailModal').classList.remove('active')">关闭</button>
+        </div>
+    `;
+
+    modal.classList.add('active');
+}
+
+// ═══════════════════════════════════════════════════════════
+//  HISTORY MANAGEMENT
+// ═══════════════════════════════════════════════════════════
+function getHistory() {
+    try { return JSON.parse(localStorage.getItem(STORAGE_KEYS.HISTORY) || '[]'); }
+    catch { return []; }
+}
+
+function saveHistory(history) {
+    localStorage.setItem(STORAGE_KEYS.HISTORY, JSON.stringify(history));
+}
+
+function saveToHistory(result) {
+    const history = getHistory();
+    const plants = result.results || [];
+    const topPlant = plants[0] || {};
+
+    const entry = {
+        id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+        timestamp: new Date().toISOString(),
+        imageBase64: state.currentImageBase64?.split(',')[1] || state.currentImageBase64,
+        topMatch: topPlant.name || '未知',
+        topScore: topPlant.score || 0,
+        results: plants.map(p => ({
+            name: p.name || '未知',
+            score: p.score || 0,
+            scientificName: p.scientificName || '',
+            family: p.family || '',
+            genus: p.genus || '',
+            description: p.description || '',
+            commonNames: p.commonNames || [],
+            gbifId: p.gbifId || null,
+        })),
+    };
+
+    history.unshift(entry);
+    if (history.length > 500) history.length = 500;
+    saveHistory(history);
+    saveEncyclopediaFromResult(plants);
+
+    const badge = document.getElementById('notificationBadge');
+    if (badge) badge.textContent = (parseInt(badge.textContent) || 0) + 1;
+}
+
+function initHistory() {
+    document.getElementById('historySearch')?.addEventListener('input', debounce(renderHistory, 300));
+    document.getElementById('historySort')?.addEventListener('change', renderHistory);
+    document.getElementById('btnClearHistory')?.addEventListener('click', () => {
+        if (confirm('确定要清空所有识别历史吗？此操作不可撤销。')) {
+            localStorage.removeItem(STORAGE_KEYS.HISTORY);
+            renderHistory();
+            updateDashboard();
+            showToast('历史记录已清空', 'info');
+        }
+    });
+    document.getElementById('btnExportHistory')?.addEventListener('click', exportHistory);
+}
+
+function renderHistory() {
+    const container = document.getElementById('timelineItems');
+    const searchTerm = (document.getElementById('historySearch')?.value || '').toLowerCase();
+    const sortBy = document.getElementById('historySort')?.value || 'newest';
+    if (!container) return;
+
+    let history = getHistory();
+
+    if (searchTerm) {
+        history = history.filter(h =>
+            h.topMatch.toLowerCase().includes(searchTerm) ||
+            h.results.some(r => r.name.toLowerCase().includes(searchTerm))
+        );
+    }
+
+    switch (sortBy) {
+        case 'oldest': history.sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp)); break;
+        case 'confidence': history.sort((a, b) => b.topScore - a.topScore); break;
+        case 'name': history.sort((a, b) => a.topMatch.localeCompare(b.topMatch, 'zh')); break;
+    }
+
+    if (history.length === 0) {
+        container.innerHTML = `<div class="empty-state">
+            <i class="fas fa-history"></i><p>暂无识别历史</p><span>识别植物后记录将显示在此处</span></div>`;
+        document.getElementById('historyPagination').style.display = 'none';
+        return;
+    }
+
+    const pageSize = 10;
+    const totalPages = Math.ceil(history.length / pageSize);
+    const currentPage = Math.min(state.historyPage || 1, totalPages);
+    state.historyPage = currentPage;
+    const start = (currentPage - 1) * pageSize;
+    const pageHistory = history.slice(start, start + pageSize);
+
+    container.innerHTML = pageHistory.map(h => {
+        const date = new Date(h.timestamp);
+        const dateStr = date.toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' });
+        const timeStr = date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+        const score = (h.topScore * 100).toFixed(1);
+        const scoreClass = score >= 80 ? 'score-high' : score >= 50 ? 'score-mid' : 'score-low';
+        const matchTags = h.results.slice(0, 3).map(r =>
+            `<span class="timeline-match-tag">${r.name} (${(r.score*100).toFixed(0)}%)</span>`
+        ).join('');
+
+        return `
+        <div class="timeline-item" data-id="${h.id}">
+            <div class="timeline-date"><i class="fas fa-calendar"></i> ${dateStr} ${timeStr}</div>
+            <div class="timeline-content">
+                <div class="timeline-thumb">
+                    <div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;background:var(--bg-main);font-size:24px;">🌿</div>
+                </div>
+                <div class="timeline-details">
+                    <div class="timeline-plant-name">${h.topMatch}</div>
+                    <div class="timeline-matches">${matchTags}</div>
+                </div>
+                <div class="timeline-score">
+                    <span class="timeline-score-value" style="color:${score >= 80 ? 'var(--green)' : score >= 50 ? 'var(--amber)' : 'var(--rose)'}">${score}%</span>
+                    <span class="timeline-score-label">置信度</span>
+                </div>
+            </div>
+        </div>`;
+    }).join('');
+
+    // Click handlers for detail modal
+    $$('.timeline-item', container).forEach(item => {
+        item.addEventListener('click', () => {
+            const id = item.dataset.id;
+            const entry = history.find(h => h.id === id);
+            if (entry && entry.results.length > 0) {
+                const r = entry.results[0];
+                showPlantDetail({
+                    name: r.name,
+                    score: r.score,
+                    scientificName: r.scientificName || '',
+                    family: r.family || '',
+                    genus: r.genus || '',
+                    description: r.description || '',
+                });
+            }
+        });
+    });
+
+    // Pagination
+    const pagDiv = document.getElementById('historyPagination');
+    if (pagDiv) {
+        pagDiv.style.display = totalPages > 1 ? 'flex' : 'none';
+        const pageInfo = document.getElementById('pageInfo');
+        if (pageInfo) pageInfo.textContent = `第 ${currentPage} 页 / 共 ${totalPages} 页`;
+        document.getElementById('btnPrevPage').disabled = currentPage <= 1;
+        document.getElementById('btnNextPage').disabled = currentPage >= totalPages;
+    }
+
+    document.getElementById('btnPrevPage').onclick = () => {
+        if (state.historyPage > 1) { state.historyPage--; renderHistory(); }
+    };
+    document.getElementById('btnNextPage').onclick = () => {
+        if (state.historyPage < Math.ceil(getHistory().length / 10)) { state.historyPage++; renderHistory(); }
+    };
+}
+
+function exportHistory() {
+    const history = getHistory();
+    const exportData = history.map(h => ({ ...h, imageBase64: '[image data omitted]' }));
+    const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `plantvision-history-${new Date().toISOString().slice(0,10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('历史记录已导出', 'success');
+}
+
+// ═══════════════════════════════════════════════════════════
+//  ENCYCLOPEDIA
+// ═══════════════════════════════════════════════════════════
+function getEncyclopedia() {
+    try { return JSON.parse(localStorage.getItem(STORAGE_KEYS.ENCYCLOPEDIA) || '{}'); }
+    catch { return {}; }
+}
+
+function saveEncyclopedia(data) {
+    localStorage.setItem(STORAGE_KEYS.ENCYCLOPEDIA, JSON.stringify(data));
+}
+
+function saveEncyclopediaFromResult(plants) {
+    const encyclopedia = getEncyclopedia();
+    plants.forEach(plant => {
+        const name = plant.name;
+        if (!name || name === '无法识别') return;
+        if (!encyclopedia[name] || encyclopedia[name].score < plant.score) {
+            encyclopedia[name] = {
+                name,
+                score: plant.score,
+                scientificName: plant.scientificName || '',
+                family: plant.family || '',
+                genus: plant.genus || '',
+                description: plant.description || '',
+                addedAt: new Date().toISOString(),
+            };
+        }
+    });
+    saveEncyclopedia(encyclopedia);
+}
+
+function initEncyclopedia() {
+    document.getElementById('encyclopediaSearch')?.addEventListener('input', debounce(renderEncyclopedia, 300));
+}
+
+function renderEncyclopedia() {
+    const grid = document.getElementById('encyclopediaGrid');
+    if (!grid) return;
+
+    const encyclopedia = getEncyclopedia();
+    const searchTerm = (document.getElementById('encyclopediaSearch')?.value || '').toLowerCase();
+    let entries = Object.values(encyclopedia);
+
+    if (searchTerm) {
+        entries = entries.filter(e =>
+            e.name.toLowerCase().includes(searchTerm) ||
+            (e.scientificName || '').toLowerCase().includes(searchTerm)
+        );
+    }
+
+    entries.sort((a, b) => b.score - a.score);
+
+    if (entries.length === 0) {
+        grid.innerHTML = `<div class="empty-state">
+            <i class="fas fa-book"></i><p>暂无植物百科数据</p><span>识别植物后将自动收录信息</span></div>`;
+        return;
+    }
+
+    grid.innerHTML = entries.map(e => {
+        const score = (e.score * 100).toFixed(1);
+        const scoreClass = score >= 80 ? 'score-high' : score >= 50 ? 'score-mid' : 'score-low';
+        const desc = [
+            e.scientificName ? `学名: ${e.scientificName}` : '',
+            e.family ? `科: ${e.family}` : '',
+            e.genus ? `属: ${e.genus}` : '',
+            e.description || '',
+        ].filter(Boolean).join(' | ');
+
+        return `
+        <div class="encyclopedia-card">
+            <div class="encyclopedia-card-image" style="display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,var(--primary-paler),var(--teal-pale));font-size:64px;">🌿</div>
+            <div class="encyclopedia-card-body">
+                <h4>${e.name}</h4>
+                <p>${desc || '暂无详细信息'}</p>
+                <div class="encyclopedia-card-footer">
+                    <span class="score-badge ${scoreClass}">置信度 ${score}%</span>
+                    <a href="https://baike.baidu.com/item/${encodeURIComponent(e.name)}" target="_blank">📖 百科 →</a>
+                </div>
+            </div>
+        </div>`;
+    }).join('');
+}
+
+// ═══════════════════════════════════════════════════════════
+//  ANALYTICS - 7+ Visualization Charts
+// ═══════════════════════════════════════════════════════════
+let analyticsCharts = {};
+
+function initAnalytics() {
+    document.getElementById('chartTypeSelector')?.addEventListener('change', () => renderCategoryDistribution());
+    $$('.period-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            $$('.period-btn').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            renderAccuracyTrend();
+        });
+    });
+}
+
+function renderAllAnalytics() {
+    renderCategoryDistribution();
+    renderTraitsRadar();
+    renderAccuracyTrend();
+    renderMonthlyHeat();
+    renderFreqRank();
+    renderTimeDistribution();
+    renderScoreHistogram();
+    updateStatsSummary();
+}
+
+function destroyChart(canvasId) {
+    const chart = analyticsCharts[canvasId];
+    if (chart) { chart.destroy(); delete analyticsCharts[canvasId]; return; }
+    const canvas = document.getElementById(canvasId);
+    if (canvas) { const existing = Chart.getChart(canvas); if (existing) existing.destroy(); }
+}
+
+// 1. Category Distribution
+function renderCategoryDistribution() {
+    destroyChart('chartCategoryDist');
+    const canvas = document.getElementById('chartCategoryDist');
+    if (!canvas) return;
+
+    const history = getHistory();
+    if (history.length === 0) return;
+
+    const categories = {};
+    const keywords = {
+        '花卉植物': ['花', '玫瑰', '牡丹', '菊', '兰', '梅', '荷', '百合', '郁金香', '樱花', '茉莉', '杜鹃', '海棠', '月季'],
+        '乔木类': ['树', '松', '柏', '柳', '杨', '槐', '榕', '枫', '银杏', '樟', '杉', '桦', '橡'],
+        '草本植物': ['草', '艾', '蒿', '茅', '芦苇', '竹', '稻', '麦'],
+        '果蔬作物': ['果', '瓜', '莓', '桃', '李', '杏', '梨', '苹果', '葡萄', '柿', '橘', '菜', '豆', '椒'],
+        '多肉与仙人掌': ['多肉', '仙人掌', '芦荟', '玉露', '景天'],
+        '蕨类与苔藓': ['蕨', '铁线', '苔', '藓'],
+        '水生植物': ['莲', '荷', '萍', '藻', '水'],
+    };
+
+    history.forEach(h => {
+        const name = h.topMatch;
+        let cat = '其他植物';
+        for (const [c, kws] of Object.entries(keywords)) {
+            if (kws.some(kw => name.includes(kw))) { cat = c; break; }
+        }
+        categories[cat] = (categories[cat] || 0) + 1;
+    });
+
+    const labels = Object.keys(categories);
+    const data = Object.values(categories);
+    const type = document.getElementById('chartTypeSelector')?.value || 'doughnut';
+
+    analyticsCharts.chartCategoryDist = new Chart(canvas, {
+        type,
+        data: {
+            labels,
+            datasets: [{
+                data,
+                backgroundColor: CHART_COLORS.slice(0, labels.length).map(c => c + 'CC'),
+                borderColor: CHART_COLORS.slice(0, labels.length),
+                borderWidth: 2,
+            }],
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: { position: 'right', labels: { padding: 14, usePointStyle: true, pointStyleWidth: 8, font: { size: 12 } } },
+                title: { display: true, text: '已识别植物类别分布', font: { size: 13, weight: '600' } },
+            },
+        },
+    });
+}
+
+// 2. Plant Traits Radar
+function renderTraitsRadar() {
+    destroyChart('chartTraitsRadar');
+    const canvas = document.getElementById('chartTraitsRadar');
+    if (!canvas) return;
+
+    const history = getHistory();
+    if (history.length === 0) return;
+
+    const encyclopedia = getEncyclopedia();
+    const uniqueNames = new Set(history.map(h => h.topMatch));
+    const avgScore = history.reduce((s, h) => s + h.topScore, 0) / history.length;
+    const hasFamily = Object.values(encyclopedia).filter(e => e.family).length;
+    const months = new Set(history.map(h => new Date(h.timestamp).getMonth()));
+
+    const traits = {
+        '识别准确度': Math.round(avgScore * 100),
+        '数据丰富度': Math.min(100, history.length * 2),
+        '物种多样性': Math.min(100, uniqueNames.size * 5),
+        '高频识别率': Math.min(100, history.length),
+        '分类完整性': Object.keys(encyclopedia).length > 0 ? Math.round((hasFamily / Object.keys(encyclopedia).length) * 100) : 0,
+        '跨季节覆盖': Math.round((months.size / 12) * 100),
+    };
+
+    analyticsCharts.chartTraitsRadar = new Chart(canvas, {
+        type: 'radar',
+        data: {
+            labels: Object.keys(traits),
+            datasets: [{
+                label: '当前数据概况',
+                data: Object.values(traits),
+                backgroundColor: 'rgba(59,130,246,0.15)',
+                borderColor: '#0B6E4F',
+                borderWidth: 2,
+                pointBackgroundColor: '#0B6E4F',
+                pointBorderColor: '#fff',
+                pointBorderWidth: 2,
+                pointRadius: 5,
+                pointHoverRadius: 7,
+            }],
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: {
+                r: {
+                    beginAtZero: true, max: 100,
+                    ticks: { stepSize: 20, backdropColor: 'transparent', font: { size: 10 } },
+                    grid: { color: '#DFE8E3' },
+                    angleLines: { color: '#DFE8E3' },
+                    pointLabels: { font: { size: 12, weight: '500' } },
+                },
+            },
+            plugins: { legend: { display: true, position: 'bottom' } },
+        },
+    });
+}
+
+// 3. Accuracy Trend
+function renderAccuracyTrend() {
+    destroyChart('chartAccuracyTrend');
+    const canvas = document.getElementById('chartAccuracyTrend');
+    if (!canvas) return;
+
+    const history = getHistory();
+    if (history.length === 0) return;
+
+    const activeBtn = document.querySelector('.period-btn.active');
+    const days = parseInt(activeBtn?.dataset?.period || '7');
+    const cutoff = new Date(); cutoff.setDate(cutoff.getDate() - days);
+    const filtered = history.filter(h => new Date(h.timestamp) >= cutoff);
+    const byDay = {};
+
+    for (let i = 0; i < days; i++) {
+        const d = new Date(); d.setDate(d.getDate() - i);
+        byDay[d.toISOString().slice(0, 10)] = { scores: [], count: 0 };
+    }
+
+    filtered.forEach(h => {
+        const key = h.timestamp.slice(0, 10);
+        if (byDay[key]) { byDay[key].scores.push(h.topScore * 100); byDay[key].count++; }
+    });
+
+    const sortedDays = Object.keys(byDay).sort();
+
+    analyticsCharts.chartAccuracyTrend = new Chart(canvas, {
+        type: 'line',
+        data: {
+            labels: sortedDays.map(d => d.slice(5)),
+            datasets: [
+                {
+                    label: '平均置信度 (%)',
+                    data: sortedDays.map(d => {
+                        const arr = byDay[d].scores;
+                        return arr.length > 0 ? (arr.reduce((a, b) => a + b, 0) / arr.length) : null;
+                    }),
+                    borderColor: '#0B6E4F', backgroundColor: 'rgba(11,110,79,0.08)',
+                    fill: true, tension: 0.4,
+                    pointBackgroundColor: '#0B6E4F', pointBorderColor: '#fff',
+                    pointBorderWidth: 2, pointRadius: 4, pointHoverRadius: 6,
+                    yAxisID: 'y',
+                },
+                {
+                    label: '识别次数', data: sortedDays.map(d => byDay[d].count),
+                    type: 'bar', backgroundColor: 'rgba(20,184,166,0.3)',
+                    borderColor: '#3DA87A', borderWidth: 1, borderRadius: 4,
+                    yAxisID: 'y1', order: 1,
+                },
+            ],
+        },
+        options: {
+            responsive: true, maintainAspectRatio: false,
+            interaction: { mode: 'index', intersect: false },
+            scales: {
+                y: { type: 'linear', position: 'left', min: 0, max: 100, ticks: { callback: v => v + '%' }, grid: { color: '#ECF2EE' }, title: { display: true, text: '置信度', font: { size: 11 } } },
+                y1: { type: 'linear', position: 'right', min: 0, ticks: { stepSize: 1 }, grid: { display: false }, title: { display: true, text: '次数', font: { size: 11 } } },
+                x: { grid: { display: false } },
+            },
+            plugins: { legend: { position: 'top', labels: { usePointStyle: true } } },
+        },
+    });
+}
+
+// 4. Monthly Heatmap
+function renderMonthlyHeat() {
+    destroyChart('chartMonthlyHeat');
+    const canvas = document.getElementById('chartMonthlyHeat');
+    if (!canvas) return;
+
+    const history = getHistory();
+    if (history.length === 0) return;
+
+    const monthNames = ['1月','2月','3月','4月','5月','6月','7月','8月','9月','10月','11月','12月'];
+    const byMonth = new Array(12).fill(0);
+    history.forEach(h => { byMonth[new Date(h.timestamp).getMonth()]++; });
+
+    const maxCount = Math.max(...byMonth, 1);
+    const bgColors = byMonth.map(count => {
+        const intensity = count / maxCount;
+        return `rgba(${Math.round(59 - intensity*30)},${Math.round(130 - intensity*40)},${Math.round(246 - intensity*60)},0.85)`;
+    });
+
+    analyticsCharts.chartMonthlyHeat = new Chart(canvas, {
+        type: 'bar',
+        data: {
+            labels: monthNames,
+            datasets: [{
+                label: '识别次数', data: byMonth,
+                backgroundColor: bgColors,
+                borderColor: bgColors.map(c => c.replace('0.85', '1')),
+                borderWidth: 1, borderRadius: 6,
+            }],
+        },
+        options: {
+            responsive: true, maintainAspectRatio: false,
+            plugins: { legend: { display: false }, tooltip: { callbacks: { label: ctx => `${ctx.raw} 次识别` } } },
+            scales: { y: { beginAtZero: true, ticks: { stepSize: 1 }, grid: { color: '#ECF2EE' } }, x: { grid: { display: false } } },
+        },
+    });
+}
+
+// 5. Frequency Ranking
+function renderFreqRank() {
+    destroyChart('chartFreqRank');
+    const canvas = document.getElementById('chartFreqRank');
+    if (!canvas) return;
+
+    const history = getHistory();
+    if (history.length === 0) return;
+
+    const freq = {};
+    history.forEach(h => { freq[h.topMatch] = (freq[h.topMatch] || 0) + 1; });
+    const sorted = Object.entries(freq).sort((a, b) => b[1] - a[1]).slice(0, 10);
+
+    analyticsCharts.chartFreqRank = new Chart(canvas, {
+        type: 'bar',
+        data: {
+            labels: sorted.map(e => e[0]),
+            datasets: [{
+                label: '识别次数', data: sorted.map(e => e[1]),
+                backgroundColor: CHART_COLORS.slice(0, sorted.length).map(c => c + 'AA'),
+                borderColor: CHART_COLORS.slice(0, sorted.length), borderWidth: 1, borderRadius: 6,
+            }],
+        },
+        options: {
+            indexAxis: 'y', responsive: true, maintainAspectRatio: false,
+            plugins: { legend: { display: false } },
+            scales: { x: { ticks: { stepSize: 1 }, grid: { color: '#ECF2EE' } }, y: { grid: { display: false } } },
+        },
+    });
+}
+
+// 6. Time of Day Distribution
+function renderTimeDistribution() {
+    destroyChart('chartTimeDistribution');
+    const canvas = document.getElementById('chartTimeDistribution');
+    if (!canvas) return;
+
+    const history = getHistory();
+    if (history.length === 0) return;
+
+    const hourLabels = ['0-2时','2-4时','4-6时','6-8时','8-10时','10-12时','12-14时','14-16时','16-18时','18-20时','20-22时','22-24时'];
+    const byHour = new Array(12).fill(0);
+    history.forEach(h => { byHour[Math.floor(new Date(h.timestamp).getHours() / 2)]++; });
+
+    analyticsCharts.chartTimeDistribution = new Chart(canvas, {
+        type: 'bar',
+        data: {
+            labels: hourLabels,
+            datasets: [{
+                label: '识别次数', data: byHour,
+                backgroundColor: ['rgba(30,64,175,0.7)','rgba(30,64,175,0.55)','rgba(59,130,246,0.7)','rgba(59,130,246,0.85)','rgba(96,165,250,0.8)','rgba(96,165,250,0.9)','rgba(20,184,166,0.8)','rgba(20,184,166,0.7)','rgba(34,197,94,0.7)','rgba(99,102,241,0.7)','rgba(139,92,246,0.65)','rgba(30,64,175,0.6)'],
+                borderColor: ['#07452F','#07452F','#0B6E4F','#0B6E4F','#3DA87A','#3DA87A','#38B2AC','#38B2AC','#48BB78','#667EEA','#805AD5','#07452F'],
+                borderWidth: 1, borderRadius: 6,
+            }],
+        },
+        options: {
+            responsive: true, maintainAspectRatio: false,
+            plugins: { legend: { display: false } },
+            scales: { y: { ticks: { stepSize: 1 }, grid: { color: '#ECF2EE' } }, x: { grid: { display: false } } },
+        },
+    });
+}
+
+// 7. Score Histogram
+function renderScoreHistogram() {
+    destroyChart('chartScoreHistogram');
+    const canvas = document.getElementById('chartScoreHistogram');
+    if (!canvas) return;
+
+    const history = getHistory();
+    if (history.length === 0) return;
+
+    const bins = ['0-10%','10-20%','20-30%','30-40%','40-50%','50-60%','60-70%','70-80%','80-90%','90-100%'];
+    const counts = new Array(10).fill(0);
+    history.forEach(h => { counts[Math.min(Math.floor(h.topScore * 100 / 10), 9)]++; });
+
+    const histColors = counts.map((_, i) => {
+        const t = i / 9;
+        return `rgba(${Math.round(239 - t*217)},${Math.round(68 + t*130)},${Math.round(68 - t*20)},0.8)`;
+    });
+
+    analyticsCharts.chartScoreHistogram = new Chart(canvas, {
+        type: 'bar',
+        data: {
+            labels: bins,
+            datasets: [{
+                label: '频次', data: counts,
+                backgroundColor: histColors,
+                borderColor: histColors.map(c => c.replace('0.8', '1')),
+                borderWidth: 1, borderRadius: 4,
+            }],
+        },
+        options: {
+            responsive: true, maintainAspectRatio: false,
+            plugins: { legend: { display: false }, tooltip: { callbacks: { label: ctx => `${ctx.raw} 次` } } },
+            scales: { y: { ticks: { stepSize: 1 }, grid: { color: '#ECF2EE' } }, x: { grid: { display: false } } },
+        },
+    });
+}
+
+function updateStatsSummary() {
+    const history = getHistory();
+    if (history.length === 0) return;
+
+    const scores = history.map(h => h.topScore * 100);
+    const avg = scores.reduce((a, b) => a + b, 0) / scores.length;
+    const max = Math.max(...scores), min = Math.min(...scores);
+    const unique = new Set(history.map(h => h.topMatch)).size;
+    const freq = {};
+    history.forEach(h => { freq[h.topMatch] = (freq[h.topMatch] || 0) + 1; });
+    const favorite = Object.entries(freq).sort((a, b) => b[1] - a[1])[0]?.[0] || '--';
+
+    const setText = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+    setText('sumTotal', history.length);
+    setText('sumAvgConf', avg.toFixed(1) + '%');
+    setText('sumMaxConf', max.toFixed(1) + '%');
+    setText('sumMinConf', min.toFixed(1) + '%');
+    setText('sumUnique', unique);
+    setText('sumFavorite', favorite);
+}
+
+// ═══════════════════════════════════════════════════════════
+//  DASHBOARD
+// ═══════════════════════════════════════════════════════════
+function updateDashboard() {
+    const history = getHistory();
+    const totalScans = history.length;
+    const successScans = history.filter(h => h.results.length > 0).length;
+    const successRate = totalScans > 0 ? Math.round((successScans / totalScans) * 100) : 0;
+    const uniquePlants = new Set(history.map(h => h.topMatch)).size;
+    const scores = history.map(h => h.topScore * 100);
+    const topAccuracy = scores.length > 0 ? Math.max(...scores).toFixed(1) : 0;
+
+    const setText = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+    setText('statTotalScans', totalScans);
+    setText('statSuccessRate', successRate + '%');
+    setText('statUniquePlants', uniquePlants);
+    setText('statTopAccuracy', topAccuracy + '%');
+
+    // Recent list
+    const recentList = document.getElementById('recentList');
+    if (recentList) {
+        const recent = history.slice(0, 6);
+        if (recent.length === 0) {
+            recentList.innerHTML = `<div class="empty-state"><i class="fas fa-inbox"></i><p>暂无识别记录</p><span>上传一张植物图片开始吧</span></div>`;
+        } else {
+            recentList.innerHTML = recent.map(h => {
+                const score = (h.topScore * 100).toFixed(1);
+                const scoreClass = score >= 80 ? 'score-high' : score >= 50 ? 'score-mid' : 'score-low';
+                const date = new Date(h.timestamp).toLocaleDateString('zh-CN');
+                return `
+                <div class="recent-item" data-id="${h.id}">
+                    <div class="recent-thumb"><div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;background:var(--bg-main);font-size:20px;">🌿</div></div>
+                    <div class="recent-info">
+                        <div class="recent-name">${h.topMatch}</div>
+                        <div class="recent-meta"><span>${date}</span><span>${h.results.length} 个结果</span></div>
+                    </div>
+                    <span class="recent-score ${scoreClass}">${score}%</span>
+                </div>`;
+            }).join('');
+
+            $$('.recent-item', recentList).forEach(item => {
+                item.addEventListener('click', () => {
+                    const entry = history.find(h => h.id === item.dataset.id);
+                    if (entry && entry.results.length > 0) {
+                        const r = entry.results[0];
+                        showPlantDetail({
+                            name: r.name, score: r.score,
+                            scientificName: r.scientificName || '',
+                            family: r.family || '', genus: r.genus || '',
+                            description: r.description || '',
+                        });
+                    }
+                });
+            });
+        }
+    }
+
+    document.getElementById('btnClearRecent').onclick = () => {
+        if (confirm('确定要清空所有识别历史吗？')) {
+            localStorage.removeItem(STORAGE_KEYS.HISTORY);
+            updateDashboard();
+            showToast('历史记录已清空', 'info');
+        }
+    };
+
+    renderDashboardTrend();
+}
+
+function renderDashboardTrend() {
+    destroyChart('chartDashboardTrend');
+    const canvas = document.getElementById('chartDashboardTrend');
+    if (!canvas) return;
+
+    const history = getHistory();
+    const days = 7;
+    const cutoff = new Date(); cutoff.setDate(cutoff.getDate() - days);
+    const byDay = {};
+    for (let i = 0; i < days; i++) {
+        const d = new Date(); d.setDate(d.getDate() - i);
+        byDay[d.toISOString().slice(0, 10)] = 0;
+    }
+    history.forEach(h => {
+        const key = h.timestamp.slice(0, 10);
+        if (byDay[key] !== undefined) byDay[key]++;
+    });
+
+    const sorted = Object.keys(byDay).sort();
+    analyticsCharts.chartDashboardTrend = new Chart(canvas, {
+        type: 'line',
+        data: {
+            labels: sorted.map(d => d.slice(5)),
+            datasets: [{
+                label: '识别次数', data: sorted.map(d => byDay[d]),
+                borderColor: '#0B6E4F', backgroundColor: 'rgba(11,110,79,0.08)',
+                fill: true, tension: 0.4,
+                pointBackgroundColor: '#0B6E4F', pointBorderColor: '#fff',
+                pointBorderWidth: 2, pointRadius: 4, pointHoverRadius: 6,
+            }],
+        },
+        options: {
+            responsive: true, maintainAspectRatio: false,
+            plugins: { legend: { display: false } },
+            scales: { y: { beginAtZero: true, ticks: { stepSize: 1 }, grid: { color: '#ECF2EE' } }, x: { grid: { display: false } } },
+        },
+    });
+}
+
+// ═══════════════════════════════════════════════════════════
+//  SETTINGS (Pl@ntNet - Simple API Key)
+// ═══════════════════════════════════════════════════════════
+function loadSettings() {
+    try {
+        const saved = JSON.parse(localStorage.getItem(STORAGE_KEYS.SETTINGS));
+        if (saved) state.settings = { ...state.settings, ...saved };
+    } catch { /* defaults */ }
+
+    const apiKeyEl = document.getElementById('apiKey');
+    if (apiKeyEl) apiKeyEl.value = state.settings.apiKey;
+}
+
+function saveSettings() {
+    localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(state.settings));
+}
+
+function updateApiStatusUI() {
+    const dot = document.querySelector('.status-dot');
+    const text = document.querySelector('.status-text');
+    const badge = document.getElementById('apiConfigStatus');
+    const ok = !!state.settings.apiKey;
+    if (dot) dot.classList.toggle('connected', ok);
+    if (text) text.textContent = ok ? 'API 已配置' : 'API 未配置';
+    if (badge) {
+        badge.textContent = ok ? '已配置' : '未配置';
+        badge.style.background = ok ? 'var(--green-pale)' : 'var(--rose-pale)';
+        badge.style.color = ok ? 'var(--green)' : 'var(--rose)';
+    }
+}
+
+function initSettings() {
+    document.getElementById('btnSaveConfig')?.addEventListener('click', () => {
+        state.settings.apiKey = document.getElementById('apiKey')?.value?.trim() || '';
+        saveSettings();
+        updateApiStatusUI();
+        showToast('配置已保存', 'success');
+    });
+
+    document.getElementById('btnTestApi')?.addEventListener('click', async () => {
+        const apiKey = document.getElementById('apiKey')?.value?.trim() || state.settings.apiKey;
+        if (!apiKey) {
+            showToast('请先输入 PlantNet API Key', 'warning');
+            return;
+        }
+
+        try {
+            showLoading('正在测试连接...');
+
+            const resp = await fetch(`${PLANTNET.PROXY}/test`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ apiKey }),
+            });
+
+            hideLoading();
+
+            if (resp.ok) {
+                state.settings.apiKey = apiKey;
+                saveSettings();
+                updateApiStatusUI();
+                showToast('API 连接正常！每日 500 次免费额度', 'success');
+            } else if (resp.status === 401 || resp.status === 403) {
+                showToast('API Key 无效', 'error');
+            } else {
+                const data = await resp.json().catch(() => ({}));
+                showToast(data.message || `响应异常 (${resp.status})`, 'warning');
+            }
+        } catch (err) {
+            hideLoading();
+            showToast(`连接失败: ${err.message}`, 'error');
+        }
+    });
+
+    // Export all data
+    document.getElementById('btnExportAll')?.addEventListener('click', () => {
+        const data = {
+            history: getHistory().map(h => ({ ...h, imageBase64: '[omitted]' })),
+            encyclopedia: getEncyclopedia(),
+            exportDate: new Date().toISOString(),
+        };
+        const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url; a.download = `plantvision-full-${new Date().toISOString().slice(0,10)}.json`;
+        a.click(); URL.revokeObjectURL(url);
+        showToast('全部数据已导出', 'success');
+    });
+
+    // Import data
+    document.getElementById('btnImportData')?.addEventListener('click', () => {
+        document.getElementById('importFileInput')?.click();
+    });
+
+    document.getElementById('importFileInput')?.addEventListener('change', (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+            try {
+                const data = JSON.parse(ev.target.result);
+                if (data.history && Array.isArray(data.history)) {
+                    const existing = getHistory();
+                    saveHistory([...data.history, ...existing].slice(0, 500));
+                }
+                if (data.encyclopedia && typeof data.encyclopedia === 'object') {
+                    saveEncyclopedia({ ...data.encyclopedia, ...getEncyclopedia() });
+                }
+                updateDashboard();
+                updateSettingsInfo();
+                showToast('数据导入成功！', 'success');
+            } catch { showToast('文件格式无效', 'error'); }
+        };
+        reader.readAsText(file);
+        e.target.value = '';
+    });
+
+    // Reset all
+    document.getElementById('btnResetAll')?.addEventListener('click', () => {
+        if (confirm('确定要重置所有数据吗？包括历史记录、百科数据和设置。此操作不可撤销！')) {
+            localStorage.removeItem(STORAGE_KEYS.HISTORY);
+            localStorage.removeItem(STORAGE_KEYS.ENCYCLOPEDIA);
+            state.settings = { apiKey: '' };
+            saveSettings();
+            const apiKeyEl = document.getElementById('apiKey');
+            if (apiKeyEl) apiKeyEl.value = '';
+            updateApiStatusUI();
+            updateDashboard();
+            updateSettingsInfo();
+            showToast('所有数据已重置', 'info');
+        }
+    });
+
+    updateSettingsInfo();
+}
+
+function updateSettingsInfo() {
+    const history = getHistory();
+    const encyclopedia = getEncyclopedia();
+    const totalSize = new Blob([
+        localStorage.getItem(STORAGE_KEYS.HISTORY) || '',
+        localStorage.getItem(STORAGE_KEYS.ENCYCLOPEDIA) || '',
+        localStorage.getItem(STORAGE_KEYS.SETTINGS) || '',
+    ]).size;
+
+    const setText = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+    setText('setHistoryCount', history.length);
+    setText('setEncyclopediaCount', Object.keys(encyclopedia).length);
+    setText('setStorageSize', (totalSize / 1024).toFixed(1) + ' KB');
+}
+
+// ═══════════════════════════════════════════════════════════
+//  MODALS
+// ═══════════════════════════════════════════════════════════
+function initModals() {
+    $$('.modal-close').forEach(btn => {
+        btn.addEventListener('click', () => btn.closest('.modal')?.classList.remove('active'));
+    });
+    $$('.modal-backdrop').forEach(backdrop => {
+        backdrop.addEventListener('click', () => backdrop.parentElement?.classList.remove('active'));
+    });
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') $$('.modal.active').forEach(m => m.classList.remove('active'));
+    });
+}
+
+function showLightbox(url) {
+    const modal = document.getElementById('lightboxModal');
+    const img = document.getElementById('lightboxImage');
+    if (modal && img) { img.src = url; modal.classList.add('active'); }
+}
+
+function showLoading(text = '加载中...') {
+    const overlay = document.getElementById('loadingOverlay');
+    const textEl = document.getElementById('loadingText');
+    if (overlay) overlay.classList.add('active');
+    if (textEl) textEl.textContent = text;
+}
+
+function hideLoading() {
+    document.getElementById('loadingOverlay')?.classList.remove('active');
+}
+
+// ═══════════════════════════════════════════════════════════
+//  TOAST NOTIFICATIONS
+// ═══════════════════════════════════════════════════════════
+function showToast(message, type = 'info') {
+    const container = document.getElementById('toastContainer');
+    if (!container) return;
+
+    const icons = { success: 'fa-check-circle', error: 'fa-exclamation-circle', warning: 'fa-exclamation-triangle', info: 'fa-info-circle' };
+    const toast = document.createElement('div');
+    toast.className = `toast toast-${type}`;
+    toast.innerHTML = `<i class="fas ${icons[type]}"></i> ${message}`;
+    container.appendChild(toast);
+
+    setTimeout(() => { if (toast.parentElement) toast.remove(); }, 3500);
+}
+
+// ═══════════════════════════════════════════════════════════
+//  GLOBAL SEARCH
+// ═══════════════════════════════════════════════════════════
+function initSearch() {
+    const searchInput = document.getElementById('globalSearch');
+    if (!searchInput) return;
+
+    searchInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+            const term = searchInput.value.trim().toLowerCase();
+            if (!term) return;
+
+            const history = getHistory();
+            const found = history.find(h =>
+                h.topMatch.toLowerCase().includes(term) ||
+                h.results.some(r => r.name.toLowerCase().includes(term))
+            );
+
+            if (found) {
+                navigateTo('history');
+                const hs = document.getElementById('historySearch');
+                if (hs) { hs.value = term; renderHistory(); }
+            } else {
+                navigateTo('encyclopedia');
+                const es = document.getElementById('encyclopediaSearch');
+                if (es) { es.value = term; renderEncyclopedia(); }
+            }
+        }
+    });
+}
+
+// ═══════════════════════════════════════════════════════════
+//  SIDEBAR TOGGLE (Mobile)
+// ═══════════════════════════════════════════════════════════
+function initSidebarToggle() {
+    document.getElementById('menuToggle')?.addEventListener('click', () => {
+        document.getElementById('sidebar')?.classList.toggle('mobile-open');
+    });
+
+    document.addEventListener('click', (e) => {
+        const sidebar = document.getElementById('sidebar');
+        const toggle = document.getElementById('menuToggle');
+        if (window.innerWidth <= 768 && sidebar?.classList.contains('mobile-open') &&
+            !sidebar.contains(e.target) && !toggle?.contains(e.target)) {
+            sidebar.classList.remove('mobile-open');
+        }
+    });
+}
+
+// ═══════════════════════════════════════════════════════════
+//  UTILITIES
+// ═══════════════════════════════════════════════════════════
+function debounce(fn, delay) {
+    let timer;
+    return function (...args) { clearTimeout(timer); timer = setTimeout(() => fn.apply(this, args), delay); };
+}
+
+// ─── Startup message ─────────────────────────────────────
+console.log('%c🌿 PlantVision Pro %c已就绪',
+    'font-family: "Nunito", sans-serif; font-weight: 800; font-size: 16px; color: #0B6E4F;',
+    'font-weight: 500; color: #5A6B64;');
+console.log('   🆓 PlantNet API · 本地代理无需 Expose');
+console.log('   📊 9 种可视化图表 · 🏷️ 数万种植物覆盖');
+console.log('💡 在系统设置中配置 PlantNet API Key 即可开始');

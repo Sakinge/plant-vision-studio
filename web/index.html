@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PlantVision Pro — 智能植物识别</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <link rel="stylesheet" href="css/style.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+</head>
+<body>
+    <div class="app-wrapper">
+        <!-- ========== SIDEBAR ========== -->
+        <aside class="sidebar" id="sidebar">
+            <div class="sidebar-brand">
+                <div class="brand-icon">
+                    <i class="fas fa-leaf"></i>
+                </div>
+                <div class="brand-text">
+                    <h1>PlantVision</h1>
+                    <span>Pro</span>
+                </div>
+            </div>
+
+            <nav class="sidebar-nav">
+                <a href="#dashboard" class="nav-item active" data-section="dashboard">
+                    <i class="fas fa-th-large"></i>
+                    <span>控制面板</span>
+                </a>
+                <a href="#recognize" class="nav-item" data-section="recognize">
+                    <i class="fas fa-search"></i>
+                    <span>智能识别</span>
+                </a>
+                <a href="#history" class="nav-item" data-section="history">
+                    <i class="fas fa-history"></i>
+                    <span>识别历史</span>
+                </a>
+                <a href="#analytics" class="nav-item" data-section="analytics">
+                    <i class="fas fa-chart-pie"></i>
+                    <span>数据分析</span>
+                </a>
+                <a href="#encyclopedia" class="nav-item" data-section="encyclopedia">
+                    <i class="fas fa-book"></i>
+                    <span>植物百科</span>
+                </a>
+            <a href="/detect" class="nav-item">
+                <i class="fas fa-crosshairs"></i>
+                <span>本地检测</span>
+            </a>
+                <a href="#settings" class="nav-item" data-section="settings">
+                    <i class="fas fa-cog"></i>
+                    <span>系统设置</span>
+                </a>
+            </nav>
+
+            <div class="sidebar-footer">
+                <div class="api-status" id="apiStatusIndicator">
+                    <span class="status-dot"></span>
+                    <span class="status-text">API 未配置</span>
+                </div>
+                <div class="api-quota" id="apiQuotaDisplay">
+                    <i class="fas fa-cloud"></i>
+                    <span>今日剩余: --</span>
+                </div>
+            </div>
+        </aside>
+
+        <!-- ========== MAIN CONTENT ========== -->
+        <main class="main-content">
+            <!-- Top Bar -->
+            <header class="top-bar">
+                <div class="top-bar-left">
+                    <button class="menu-toggle" id="menuToggle">
+                        <i class="fas fa-bars"></i>
+                    </button>
+                    <h2 class="page-title" id="pageTitle">控制面板</h2>
+                </div>
+                <div class="top-bar-right">
+                    <div class="search-mini">
+                        <i class="fas fa-search"></i>
+                        <input type="text" placeholder="搜索植物..." id="globalSearch">
+                    </div>
+                    <div class="top-actions">
+                        <button class="btn-icon" id="btnRefreshStats" title="刷新数据">
+                            <i class="fas fa-sync-alt"></i>
+                        </button>
+                        <button class="btn-icon notification-bell" title="通知">
+                            <i class="fas fa-bell"></i>
+                            <span class="badge" id="notificationBadge">0</span>
+                        </button>
+                    </div>
+                </div>
+            </header>
+
+            <!-- Content Area -->
+            <div class="content-scroll" id="contentScroll">
+
+                <!-- ===== DASHBOARD SECTION ===== -->
+                <section class="section active" id="section-dashboard">
+                    <!-- Hero Upload Area -->
+                    <div class="hero-upload" id="heroUpload">
+                        <div class="hero-ambient hero-ambient-1"></div>
+                        <div class="hero-ambient hero-ambient-2"></div>
+                        <div class="hero-ambient hero-ambient-3"></div>
+                        <div class="hero-content">
+                            <div class="hero-icon">
+                                <i class="fas fa-camera-retro"></i>
+                            </div>
+                            <h2>拍一张，认识它</h2>
+                            <p>上传植物照片，AI 即刻识别 — 学名、科属、置信度，一目了然</p>
+                            <div class="hero-actions">
+                                <button class="btn-primary btn-lg" id="btnHeroUpload">
+                                    <i class="fas fa-cloud-upload-alt"></i> 上传图片
+                                </button>
+                                <button class="btn-outline btn-lg" id="btnHeroCamera">
+                                    <i class="fas fa-camera"></i> 拍照识别
+                                </button>
+                            </div>
+                            <div class="hero-formats">
+                                <span><i class="fas fa-check-circle"></i> JPG</span>
+                                <span><i class="fas fa-check-circle"></i> PNG</span>
+                                <span><i class="fas fa-check-circle"></i> BMP</span>
+                                <span><i class="fas fa-check-circle"></i> WEBP</span>
+                            </div>
+                            <input type="file" id="heroFileInput" accept="image/*" hidden>
+                            <input type="file" id="cameraInput" accept="image/*" capture="environment" hidden>
+                        </div>
+                    </div>
+
+                    <!-- Quick Stats Row -->
+                    <div class="stats-row">
+                        <div class="stat-card stat-blue">
+                            <div class="stat-icon"><i class="fas fa-seedling"></i></div>
+                            <div class="stat-info">
+                                <span class="stat-value" id="statTotalScans">0</span>
+                                <span class="stat-label">总识别次数</span>
+                            </div>
+                            <div class="stat-spark" id="sparkTotal"></div>
+                        </div>
+                        <div class="stat-card stat-teal">
+                            <div class="stat-icon"><i class="fas fa-check-double"></i></div>
+                            <div class="stat-info">
+                                <span class="stat-value" id="statSuccessRate">0%</span>
+                                <span class="stat-label">识别成功率</span>
+                            </div>
+                            <div class="stat-spark" id="sparkSuccess"></div>
+                        </div>
+                        <div class="stat-card stat-green">
+                            <div class="stat-icon"><i class="fas fa-tree"></i></div>
+                            <div class="stat-info">
+                                <span class="stat-value" id="statUniquePlants">0</span>
+                                <span class="stat-label">识别植物种类</span>
+                            </div>
+                            <div class="stat-spark" id="sparkUnique"></div>
+                        </div>
+                        <div class="stat-card stat-purple">
+                            <div class="stat-icon"><i class="fas fa-star"></i></div>
+                            <div class="stat-info">
+                                <span class="stat-value" id="statTopAccuracy">0%</span>
+                                <span class="stat-label">最高置信度</span>
+                            </div>
+                            <div class="stat-spark" id="sparkTop"></div>
+                        </div>
+                    </div>
+
+                    <!-- Bottom Row: Recent + Chart -->
+                    <div class="dashboard-grid">
+                        <div class="card card-recent">
+                            <div class="card-header">
+                                <h3><i class="fas fa-clock"></i> 最近识别</h3>
+                                <button class="btn-text" id="btnClearRecent">清空</button>
+                            </div>
+                            <div class="recent-list" id="recentList">
+                                <div class="empty-state">
+                                    <i class="fas fa-inbox"></i>
+                                    <p>还没有识别记录</p>
+                                    <span>拍一张身边的植物，开始探索吧</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="card card-chart-preview">
+                            <div class="card-header">
+                                <h3><i class="fas fa-chart-bar"></i> 识别趋势（近7天）</h3>
+                            </div>
+                            <div class="chart-container">
+                                <canvas id="chartDashboardTrend"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- ===== RECOGNIZE SECTION ===== -->
+                <section class="section" id="section-recognize">
+                    <div class="recognize-layout">
+                        <!-- Left: Upload + Preview -->
+                        <div class="recognize-left">
+                            <div class="card upload-card">
+                                <div class="card-header">
+                                    <h3><i class="fas fa-image"></i> 图片上传</h3>
+                                </div>
+                                <div class="upload-zone" id="uploadZone">
+                                    <div class="upload-placeholder" id="uploadPlaceholder">
+                                        <i class="fas fa-cloud-upload-alt"></i>
+                                        <p>拖放图片到此处</p>
+                                        <span>或</span>
+                                        <button class="btn-primary" id="btnUploadSelect">
+                                            <i class="fas fa-folder-open"></i> 选择文件
+                                        </button>
+                                        <input type="file" id="recognizeFileInput" accept="image/*" hidden>
+                                    </div>
+                                    <div class="upload-preview" id="uploadPreview" style="display:none;">
+                                        <img id="previewImage" src="" alt="预览">
+                                        <div class="preview-overlay">
+                                            <button class="btn-icon btn-reupload" id="btnReupload">
+                                                <i class="fas fa-redo"></i>
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="upload-options">
+                                    <div class="option-row">
+                                        <label>识别引擎</label>
+                                        <span style="font-size:13px;color:var(--primary);font-weight:600;">
+                                            <i class="fas fa-leaf"></i> PlantNet 植物识别引擎
+                                        </span>
+                                    </div>
+                                </div>
+                                <button class="btn-primary btn-block btn-recognize" id="btnRecognize" disabled>
+                                    <i class="fas fa-search"></i> 开始识别
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Right: Results -->
+                        <div class="recognize-right">
+                            <div class="card results-card" id="resultsCard">
+                                <div class="card-header">
+                                    <h3><i class="fas fa-list-check"></i> 识别结果</h3>
+                                    <span class="badge-api">PlantNet</span>
+                                </div>
+                                <div class="results-body" id="resultsBody">
+                                    <div class="empty-state">
+                                        <i class="fas fa-flask"></i>
+                                        <p>等待上传照片</p>
+                                        <span>选择一张植物图片，点击"开始识别"</span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Result Charts -->
+                            <div class="result-charts" id="resultCharts" style="display:none;">
+                                <div class="card">
+                                    <div class="card-header">
+                                        <h3><i class="fas fa-chart-doughnut"></i> 置信度分布</h3>
+                                    </div>
+                                    <div class="chart-container chart-sm">
+                                        <canvas id="chartConfidence"></canvas>
+                                    </div>
+                                </div>
+                                <div class="card">
+                                    <div class="card-header">
+                                        <h3><i class="fas fa-chart-bar"></i> 匹配度对比</h3>
+                                    </div>
+                                    <div class="chart-container chart-sm">
+                                        <canvas id="chartMatchBar"></canvas>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- ===== HISTORY SECTION ===== -->
+                <section class="section" id="section-history">
+                    <div class="history-toolbar">
+                        <div class="history-search">
+                            <i class="fas fa-search"></i>
+                            <input type="text" id="historySearch" placeholder="搜索植物名称...">
+                        </div>
+                        <div class="history-filters">
+                            <select id="historySort" class="select-sm">
+                                <option value="newest">最新优先</option>
+                                <option value="oldest">最早优先</option>
+                                <option value="confidence">置信度优先</option>
+                                <option value="name">名称排序</option>
+                            </select>
+                            <button class="btn-outline btn-sm" id="btnExportHistory">
+                                <i class="fas fa-download"></i> 导出
+                            </button>
+                            <button class="btn-outline btn-sm btn-danger-text" id="btnClearHistory">
+                                <i class="fas fa-trash"></i> 清空
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Timeline View -->
+                    <div class="timeline-container" id="timelineContainer">
+                        <div class="timeline-line"></div>
+                        <div class="timeline-items" id="timelineItems">
+                            <div class="empty-state">
+                                <i class="fas fa-history"></i>
+                                <p>暂无识别历史</p>
+                                <span>识别植物后记录将显示在此处</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Pagination -->
+                    <div class="pagination" id="historyPagination" style="display:none;">
+                        <button class="btn-outline btn-sm" id="btnPrevPage" disabled>
+                            <i class="fas fa-chevron-left"></i> 上一页
+                        </button>
+                        <span class="page-info" id="pageInfo">第 1 页 / 共 1 页</span>
+                        <button class="btn-outline btn-sm" id="btnNextPage">
+                            下一页 <i class="fas fa-chevron-right"></i>
+                        </button>
+                    </div>
+                </section>
+
+                <!-- ===== ANALYTICS SECTION ===== -->
+                <section class="section" id="section-analytics">
+                    <div class="analytics-grid">
+                        <!-- Row 1: Distribution + Traits Radar -->
+                        <div class="card">
+                            <div class="card-header">
+                                <h3><i class="fas fa-chart-pie"></i> 植物类别分布</h3>
+                                <div class="card-actions">
+                                    <select id="chartTypeSelector" class="select-sm">
+                                        <option value="doughnut">环形图</option>
+                                        <option value="pie">饼图</option>
+                                        <option value="polarArea">极地图</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="chart-container">
+                                <canvas id="chartCategoryDist"></canvas>
+                            </div>
+                        </div>
+                        <div class="card">
+                            <div class="card-header">
+                                <h3><i class="fas fa-compass"></i> 植物特征雷达</h3>
+                            </div>
+                            <div class="chart-container">
+                                <canvas id="chartTraitsRadar"></canvas>
+                            </div>
+                        </div>
+
+                        <!-- Row 2: Accuracy Trend + Confidence Heatmap -->
+                        <div class="card card-span-2">
+                            <div class="card-header">
+                                <h3><i class="fas fa-chart-line"></i> 识别置信度趋势</h3>
+                                <div class="card-actions">
+                                    <button class="btn-text active period-btn" data-period="7">7天</button>
+                                    <button class="btn-text period-btn" data-period="30">30天</button>
+                                    <button class="btn-text period-btn" data-period="90">90天</button>
+                                </div>
+                            </div>
+                            <div class="chart-container">
+                                <canvas id="chartAccuracyTrend"></canvas>
+                            </div>
+                        </div>
+
+                        <!-- Row 3: Monthly Heatmap + Recognition Frequency -->
+                        <div class="card">
+                            <div class="card-header">
+                                <h3><i class="fas fa-calendar-alt"></i> 月度识别热力</h3>
+                            </div>
+                            <div class="chart-container">
+                                <canvas id="chartMonthlyHeat"></canvas>
+                            </div>
+                        </div>
+                        <div class="card">
+                            <div class="card-header">
+                                <h3><i class="fas fa-ranking-star"></i> 识别频次排行</h3>
+                            </div>
+                            <div class="chart-container">
+                                <canvas id="chartFreqRank"></canvas>
+                            </div>
+                        </div>
+
+                        <!-- Row 4: Time-of-Day Distribution -->
+                        <div class="card card-span-2">
+                            <div class="card-header">
+                                <h3><i class="fas fa-clock"></i> 识别时段分布</h3>
+                            </div>
+                            <div class="chart-container">
+                                <canvas id="chartTimeDistribution"></canvas>
+                            </div>
+                        </div>
+
+                        <!-- Row 5: Score distribution histogram -->
+                        <div class="card">
+                            <div class="card-header">
+                                <h3><i class="fas fa-chart-simple"></i> 置信度分布直方图</h3>
+                            </div>
+                            <div class="chart-container">
+                                <canvas id="chartScoreHistogram"></canvas>
+                            </div>
+                        </div>
+                        <div class="card">
+                            <div class="card-header">
+                                <h3><i class="fas fa-table-cells"></i> 统计摘要</h3>
+                            </div>
+                            <div class="stats-summary" id="statsSummary">
+                                <div class="summary-item">
+                                    <span class="summary-label">总识别次数</span>
+                                    <span class="summary-value" id="sumTotal">0</span>
+                                </div>
+                                <div class="summary-item">
+                                    <span class="summary-label">平均置信度</span>
+                                    <span class="summary-value" id="sumAvgConf">0%</span>
+                                </div>
+                                <div class="summary-item">
+                                    <span class="summary-label">最高置信度</span>
+                                    <span class="summary-value" id="sumMaxConf">0%</span>
+                                </div>
+                                <div class="summary-item">
+                                    <span class="summary-label">最低置信度</span>
+                                    <span class="summary-value" id="sumMinConf">0%</span>
+                                </div>
+                                <div class="summary-item">
+                                    <span class="summary-label">唯一植物数</span>
+                                    <span class="summary-value" id="sumUnique">0</span>
+                                </div>
+                                <div class="summary-item">
+                                    <span class="summary-label">最爱识别植物</span>
+                                    <span class="summary-value" id="sumFavorite">--</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- ===== ENCYCLOPEDIA SECTION ===== -->
+                <section class="section" id="section-encyclopedia">
+                    <div class="encyclopedia-header">
+                        <h2><i class="fas fa-book-open"></i> 植物百科</h2>
+                        <p>浏览您识别过的所有植物详细信息</p>
+                        <div class="encyclopedia-search">
+                            <i class="fas fa-search"></i>
+                            <input type="text" id="encyclopediaSearch" placeholder="搜索已识别的植物...">
+                        </div>
+                    </div>
+                    <div class="encyclopedia-grid" id="encyclopediaGrid">
+                        <div class="empty-state">
+                            <i class="fas fa-book"></i>
+                            <p>暂无植物百科数据</p>
+                            <span>识别植物后将自动收录百科信息</span>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- ===== SETTINGS SECTION ===== -->
+                <section class="section" id="section-settings">
+                    <div class="settings-grid">
+                        <div class="card">
+                            <div class="card-header">
+                                <h3><i class="fas fa-key"></i> API 配置</h3>
+                                <span class="badge-api" id="apiConfigStatus">未配置</span>
+                            </div>
+                            <div class="settings-form">
+                                <div class="form-group">
+                                    <label>PlantNet API Key</label>
+                                    <input type="text" id="apiKey" placeholder="输入 PlantNet API Key" autocomplete="off">
+                                    <p style="font-size:12px;color:var(--text-muted);margin-top:4px;">
+                                        免费注册 my.plantnet.org，无需 Expose，服务器代理自动处理 CORS
+                                    </p>
+                                </div>
+                                <div class="form-actions">
+                                    <button class="btn-primary" id="btnSaveConfig">
+                                        <i class="fas fa-save"></i> 保存配置
+                                    </button>
+                                    <button class="btn-outline" id="btnTestApi">
+                                        <i class="fas fa-vial"></i> 测试连接
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="card">
+                            <div class="card-header">
+                                <h3><i class="fas fa-database"></i> 数据管理</h3>
+                            </div>
+                            <div class="settings-info">
+                                <div class="info-row">
+                                    <span>历史记录数</span>
+                                    <strong id="setHistoryCount">0</strong>
+                                </div>
+                                <div class="info-row">
+                                    <span>百科记录数</span>
+                                    <strong id="setEncyclopediaCount">0</strong>
+                                </div>
+                                <div class="info-row">
+                                    <span>存储空间使用</span>
+                                    <strong id="setStorageSize">0 KB</strong>
+                                </div>
+                            </div>
+                            <div class="form-actions">
+                                <button class="btn-outline" id="btnExportAll">
+                                    <i class="fas fa-file-export"></i> 导出全部数据
+                                </button>
+                                <button class="btn-outline" id="btnImportData">
+                                    <i class="fas fa-file-import"></i> 导入数据
+                                    <input type="file" id="importFileInput" accept=".json" hidden>
+                                </button>
+                                <button class="btn-outline btn-danger-text" id="btnResetAll">
+                                    <i class="fas fa-rotate-left"></i> 重置全部
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="card">
+                            <div class="card-header">
+                                <h3><i class="fas fa-circle-info"></i> 使用说明</h3>
+                            </div>
+                            <div class="settings-guide">
+                                <div class="guide-step">
+                                    <div class="step-num">1</div>
+                                    <div class="step-content">
+                                        <strong>免费注册 PlantNet API Key</strong>
+                                        <p>访问 <a href="https://my.plantnet.org/" target="_blank">my.plantnet.org</a>，免费注册获取 API Key（无需信用卡，无需 Expose）</p>
+                                    </div>
+                                </div>
+                                <div class="guide-step">
+                                    <div class="step-num">2</div>
+                                    <div class="step-content">
+                                        <strong>粘贴 Key 并测试</strong>
+                                        <p>在左侧输入 API Key，点击"保存配置"，再点击"测试连接"</p>
+                                    </div>
+                                </div>
+                                <div class="guide-step">
+                                    <div class="step-num">3</div>
+                                    <div class="step-content">
+                                        <strong>开始识别</strong>
+                                        <p>上传植物图片，点击"开始识别"，返回学名、俗名、科属和置信度</p>
+                                    </div>
+                                </div>
+                                <div class="guide-note">
+                                    <i class="fas fa-check-circle"></i>
+                                    <span><strong>服务器代理，无需 Expose！</strong>本地 Python 服务器中转 API 请求，彻底绕过 CORS，PlantNet 后台无需任何额外配置</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+            </div>
+        </main>
+    </div>
+
+    <!-- ========== MODALS ========== -->
+    <!-- Image Lightbox Modal -->
+    <div class="modal" id="lightboxModal">
+        <div class="modal-backdrop"></div>
+        <div class="modal-content modal-image">
+            <button class="modal-close">&times;</button>
+            <img id="lightboxImage" src="" alt="原图">
+        </div>
+    </div>
+
+    <!-- Detail Modal -->
+    <div class="modal" id="detailModal">
+        <div class="modal-backdrop"></div>
+        <div class="modal-content modal-detail">
+            <button class="modal-close">&times;</button>
+            <div class="detail-body" id="detailBody"></div>
+        </div>
+    </div>
+
+    <!-- Loading Overlay -->
+    <div class="loading-overlay" id="loadingOverlay">
+        <div class="loading-spinner">
+            <div class="spinner-ring"></div>
+            <div class="spinner-icon"><i class="fas fa-leaf"></i></div>
+        </div>
+        <p class="loading-text" id="loadingText">正在识别中...</p>
+        <div class="loading-dots">
+            <span></span><span></span><span></span>
+        </div>
+    </div>
+
+    <!-- Toast Container -->
+    <div class="toast-container" id="toastContainer"></div>
+
+    <!-- Scripts -->
+    <script src="js/app.js"></script>
+</body>
+</html>
