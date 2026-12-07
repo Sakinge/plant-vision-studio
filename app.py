@@ -23,6 +23,8 @@ PlantVision Studio · 植物识别工作台
 """
 
 import base64
+import io
+import os
 import sys
 import time
 from pathlib import Path
@@ -31,6 +33,7 @@ import cv2
 import numpy as np
 import requests
 from flask import Flask, jsonify, request, send_from_directory
+from PIL import Image, ImageOps
 
 # Windows 中文控制台默认是 GBK：这里保持原生编码，只把无法编码的字符替换掉，避免直接崩溃
 for _stream in (sys.stdout, sys.stderr):
@@ -51,7 +54,12 @@ PROJECT_ROOT = Path(__file__).resolve().parent
 WEB_DIR = PROJECT_ROOT / "web"
 RUNS_DIR = PROJECT_ROOT / "runs"
 
-ALLOWED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tiff"}
+# 支持上传的图片格式（服务端会统一转成 JPEG 再送出去，见 normalize_image）
+ALLOWED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"}
+
+# 单张图片最长边超过这个值会等比缩小，避免大图拖慢推理 / 超出 PlantNet 限制
+MAX_IMAGE_SIDE = 2000
+JPEG_QUALITY = 88
 
 PRETRAINED_MODELS = {
     "yolov8n.pt", "yolov8s.pt", "yolov8m.pt", "yolov8l.pt", "yolov8x.pt",
@@ -90,13 +98,16 @@ def web_asset(filename):
 model_cache: dict[str, YOLO] = {}
 
 
+DEFAULT_MODEL = "yolov8n.pt"
+
+
 def get_default_model() -> str:
-    """默认模型：优先用 runs 下最新的 best.pt（返回相对路径，供前端下拉框匹配）"""
-    if RUNS_DIR.exists():
-        found = sorted(RUNS_DIR.rglob("best.pt"), key=lambda p: p.stat().st_mtime, reverse=True)
-        if found:
-            return found[0].relative_to(PROJECT_ROOT).as_posix()
-    return "yolov8n.pt"
+    """默认用官方预训练 yolov8n。
+
+    COCO 的 80 类里包含 potted plant，能框出盆栽类植物；
+    不在 runs/ 里自动挑权重，是为了避免把「冒烟测试权重」误当成植物模型。
+    """
+    return DEFAULT_MODEL
 
 
 def resolve_model_path(model_path: str) -> str:
@@ -126,12 +137,15 @@ def scan_models() -> list[dict]:
         {"path": "yolov8m.pt", "label": "YOLOv8 Medium（预训练）"},
     ]
     if RUNS_DIR.exists():
-        for pt in sorted(RUNS_DIR.rglob("best.pt"), key=lambda p: p.stat().st_mtime, reverse=True):
+        for pt in sorted(RUNS_DIR.rglob("*.pt"), key=lambda p: p.stat().st_mtime, reverse=True):
+            rel = pt.relative_to(PROJECT_ROOT).as_posix()
             exp = pt.parent.parent.name
-            models.append({
-                "path": pt.relative_to(PROJECT_ROOT).as_posix(),
-                "label": f"[训练] {exp}",
-            })
+            # 文件名里带 coco128 / smoke 的，明确标注不是植物模型
+            if "coco128" in rel.lower() or "smoke" in rel.lower():
+                label = f"[冒烟测试·非植物模型] {exp}"
+            else:
+                label = f"[训练权重] {exp}"
+            models.append({"path": rel, "label": label})
     return models
 
 
@@ -172,6 +186,38 @@ def run_inference(image_bytes: bytes, model_path: str, conf: float) -> dict:
     }
 
 
+def normalize_image(image_bytes: bytes) -> bytes:
+    """把任意常见格式的图片统一转成 JPEG 字节。
+
+    - 支持 JPG / PNG / WEBP / BMP / TIFF（以及 Pillow 能读的其他格式）
+    - 按 EXIF 自动纠正手机照片方向
+    - 透明通道压到白底上（JPEG 不支持 alpha）
+    - 最长边超过 MAX_IMAGE_SIDE 时等比缩小
+    """
+    try:
+        im = Image.open(io.BytesIO(image_bytes))
+        im.load()
+    except Exception as exc:
+        raise ValueError(f"无法解析图片，支持 JPG / PNG / WEBP / BMP / TIFF：{exc}") from exc
+
+    im = ImageOps.exif_transpose(im)
+
+    if im.mode in ("RGBA", "LA", "P"):
+        im = im.convert("RGBA")
+        background = Image.new("RGB", im.size, (255, 255, 255))
+        background.paste(im, mask=im.split()[-1])
+        im = background
+    elif im.mode != "RGB":
+        im = im.convert("RGB")
+
+    if max(im.size) > MAX_IMAGE_SIDE:
+        im.thumbnail((MAX_IMAGE_SIDE, MAX_IMAGE_SIDE), Image.LANCZOS)
+
+    buf = io.BytesIO()
+    im.save(buf, "JPEG", quality=JPEG_QUALITY, optimize=True)
+    return buf.getvalue()
+
+
 @app.get("/api/models")
 def api_models():
     return jsonify({"models": scan_models(), "default": get_default_model()})
@@ -202,12 +248,18 @@ def api_detect():
     if ext not in ALLOWED_EXTENSIONS:
         return jsonify({
             "success": False,
-            "error": f"不支持的格式 {ext}",
+            "error": f"不支持的格式 {ext}，请上传 {' / '.join(sorted(ALLOWED_EXTENSIONS))}",
         }), 400
 
     image_bytes = file.read()
     if not image_bytes:
         return jsonify({"success": False, "error": "文件为空"}), 400
+
+    # 统一转成 JPEG：BMP/TIFF/WEBP 等格式 cv2 不一定都认，Pillow 更稳
+    try:
+        image_bytes = normalize_image(image_bytes)
+    except ValueError as e:
+        return jsonify({"success": False, "error": str(e)}), 400
 
     model_path = request.form.get("model") or get_default_model()
     try:
@@ -247,17 +299,6 @@ def _plantnet_forward(payload: dict, endpoint: str) -> tuple[dict, int]:
     if not image_b64:
         return {"error": "Missing image"}, 400
 
-    mime, ext = "image/jpeg", "jpg"
-    for marker, m, e in (
-        ("data:image/png", "image/png", "png"),
-        ("data:image/gif", "image/gif", "gif"),
-        ("data:image/webp", "image/webp", "webp"),
-        ("data:image/bmp", "image/bmp", "bmp"),
-    ):
-        if marker in image_b64:
-            mime, ext = m, e
-            break
-
     if "base64," in image_b64:
         image_b64 = image_b64.split("base64,", 1)[1]
     try:
@@ -265,11 +306,17 @@ def _plantnet_forward(payload: dict, endpoint: str) -> tuple[dict, int]:
     except Exception:
         return {"error": "Invalid base64 image"}, 400
 
-    print(f"[PlantNet] identify: {len(img_bytes)} bytes, type={mime}, organ={organ}")
+    # PlantNet 只稳定支持 JPEG/PNG，这里统一转成 JPEG（同时顺带压缩大图）
+    try:
+        img_bytes = normalize_image(img_bytes)
+    except ValueError as e:
+        return {"error": str(e)}, 400
+
+    print(f"[PlantNet] identify: {len(img_bytes)} bytes (已转 JPEG), organ={organ}")
     resp = requests.post(
         f"{PLANTNET_BASE}/identify/all",
         params={"api-key": api_key, "lang": lang},
-        files={"images": (f"plant.{ext}", img_bytes, mime)},
+        files={"images": ("plant.jpg", img_bytes, "image/jpeg")},
         data={"organs": organ},
         timeout=60,
     )
@@ -308,11 +355,12 @@ def api_plantnet_identify():
 #  启动
 # ============================================================
 if __name__ == "__main__":
+    port = int(os.environ.get("PORT", 5000))
     print("=" * 56)
     print("  PlantVision Studio | 植物识别工作台")
     print("=" * 56)
-    print("  工作台（云端识别）: http://127.0.0.1:5000/")
-    print("  本地检测（YOLOv8）: http://127.0.0.1:5000/detect")
+    print(f"  工作台（云端识别）: http://127.0.0.1:{port}/")
+    print(f"  本地检测（YOLOv8）: http://127.0.0.1:{port}/detect")
     print(f"  默认检测模型      : {get_default_model()}")
     print("=" * 56)
-    app.run(host="0.0.0.0", port=5000, debug=False)
+    app.run(host="0.0.0.0", port=port, debug=False)

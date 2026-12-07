@@ -2,6 +2,9 @@
 flask>=3.0
 requests>=2.31
 
+# 图片解码与统一转码（JPG / PNG / WEBP / BMP / TIFF → JPEG）
+pillow>=10.0
+
 # 本地目标检测（YOLOv8）
 ultralytics>=8.2
 opencv-python>=4.8

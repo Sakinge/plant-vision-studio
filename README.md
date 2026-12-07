@@ -72,6 +72,9 @@ python app.py
 > `start.bat` 内的中文提示按 **GBK（cp936）** 编码保存，并在开头执行了 `chcp 936`，
 > 所以双击运行时中文不会乱码；用编辑器打开时如果看到乱码，把编码切成 GBK 即可。
 
+> 5000 端口被占用时，可以用环境变量换端口：`set PORT=5001 && python app.py`
+> （`start.bat` 默认仍用 5000，需要换端口请手动改最后一行或直接命令行启动）
+
 首次做本地检测时，ultralytics 会自动下载 `yolov8n.pt`（约 6 MB）。
 
 ### 用云端识别
@@ -134,21 +137,43 @@ plant-vision-studio/
 │   ├── js/app.js              # 工作台逻辑（导航、识别、图表、历史）
 │   └── js/detect.js           # 检测页逻辑
 ├── scripts/                   # 训练 / 数据下载 / 命令行检测
-├── runs/detect/plant_quick_train/   # 一次冒烟测试的训练产物（曲线 + best.pt）
+├── runs/detect/plant_quick_train/   # 一次冒烟测试的训练产物（曲线 + coco128_smoke_test.pt）
 ├── docs/screenshots/          # 界面截图
 └── requirements.txt
 ```
 
+## 支持的图片格式
+
+| 项 | 说明 |
+|---|---|
+| **可用格式** | `JPG` / `JPEG` / `PNG` / `WEBP` / `BMP` / `TIFF` |
+| **单张上限** | 16 MB（服务端 `MAX_CONTENT_LENGTH`） |
+| **尺寸处理** | 最长边超过 2000 px 时自动等比缩小 |
+| **统一转码** | 服务端用 Pillow 统一转成 JPEG 再推理 / 送 PlantNet，所以 BMP、TIFF 这类也能直接用 |
+
+两个引擎共用同一套格式支持：
+
+- **本地检测**：上传后先 `cv2.imdecode`，失败则回落到 Pillow 解码；
+- **云端识别**：图片先转 JPEG 再转发给 PlantNet（PlantNet 本身只稳定支持 JPEG / PNG）。
+
+其他格式（如 GIF、HEIC）会返回 `400` 并提示支持的扩展名。
+
 ## ⚠️ 诚实说明（重要）
 
-**1. 仓库里的 `best.pt` 不是植物检测模型**
+**1. 仓库里的权重是「冒烟测试权重」，不是植物检测模型**
 
-它是用 `yolov8n.pt` 在 **coco128** 上跑 **5 个 epoch**（imgsz=320、CPU、batch=8）的**冒烟测试权重**，目的是验证「训练 → 产出权重 → Web 推理」这条链路能跑通。
+`runs/detect/plant_quick_train/weights/coco128_smoke_test.pt` 是用 `yolov8n.pt` 在 **coco128** 上跑 **5 个 epoch**（imgsz=320、CPU、batch=8）得到的，目的是验证「训练 → 产出权重 → Web 推理」这条链路能跑通。
 `datasets/` 没有随仓库提供，**我没有真正训练过植物检测模型**，所以本仓库不提供任何"植物检测准确率 / mAP"数字。
 
+为了不让人误会，做了三件事：
+
+1. 文件名从 `best.pt` 改成 **`coco128_smoke_test.pt`**；
+2. **默认模型改成官方 `yolov8n.pt`**（COCO 80 类里含 `potted plant`，能真的框出盆栽）；
+3. 前端下拉框里这个权重标注为 **`[冒烟测试·非植物模型]`**。
+
 想看到"框出植物"的效果，两个办法：
-- 用官方预训练 `yolov8n.pt` —— 里面有 `potted plant` 这一 COCO 类别；
-- 或者按上一节用 Roboflow 数据集自己训练一个植物模型。
+- 用官方预训练 `yolov8n.pt`（已经是默认）—— 找一张盆栽照片上传即可；
+- 或者按上一节用 Roboflow 数据集自己训练一个植物模型，训练完会自动出现在下拉框里。
 
 **2. 云端识别是第三方 API，不是我训的模型**
 
