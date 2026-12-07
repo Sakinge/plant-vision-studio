@@ -226,11 +226,14 @@
                                 <div class="upload-options">
                                     <div class="option-row">
                                         <label>识别引擎</label>
-                                        <span style="font-size:13px;color:var(--primary);font-weight:600;">
-                                            <i class="fas fa-leaf"></i> PlantNet 植物识别引擎
-                                        </span>
+                                        <select id="engineSelect" class="select-sm" style="flex:1;max-width:260px;">
+                                            <option value="auto">自动（有 Key 用云端，否则本地）</option>
+                                            <option value="cloud">云端 · PlantNet API</option>
+                                            <option value="local">本地 · YOLOv8 检测</option>
+                                        </select>
                                     </div>
                                 </div>
+                                <p id="engineHint" style="margin:2px 0 10px;font-size:12px;line-height:1.6;color:var(--gray-400);"></p>
                                 <button class="btn-primary btn-block btn-recognize" id="btnRecognize" disabled>
                                     <i class="fas fa-search"></i> 开始识别
                                 </button>

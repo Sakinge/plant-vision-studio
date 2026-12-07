@@ -33,6 +33,7 @@ const state = {
     isRecognizing: false,
     settings: {
         apiKey: '',
+        engine: 'auto',      // auto | cloud | local
     },
 };
 
@@ -293,7 +294,11 @@ async function recognizePlant(imageBase64) {
     const plants = (data.results || []).slice(0, 10);
 
     if (plants.length === 0) {
-        return { results: [{ name: '无法识别', score: 0, scientificName: '', family: '', genus: '', description: '' }] };
+        return {
+            engine: 'cloud',
+            engineLabel: '云端 PlantNet',
+            results: [{ name: '无法识别', score: 0, scientificName: '', family: '', genus: '', description: '' }],
+        };
     }
 
     const mapped = plants.map(p => {
@@ -310,7 +315,81 @@ async function recognizePlant(imageBase64) {
         };
     });
 
-    return { results: mapped, bestMatch: data.bestMatch || '' };
+    return { engine: 'cloud', engineLabel: '云端 PlantNet', results: mapped, bestMatch: data.bestMatch || '' };
+}
+
+// ═══════════════════════════════════════════════════════════
+//  识别引擎：云端 PlantNet / 本地 YOLOv8（可切换）
+// ═══════════════════════════════════════════════════════════
+const ENGINES = {
+    cloud: { label: '云端 PlantNet', hint: '识别物种（学名 / 俗名），需要 PlantNet API Key 且联网' },
+    local: { label: '本地 YOLOv8', hint: '本地目标检测，不需要 Key、可离线；输出 COCO 80 类中的类别' },
+    auto: { label: '自动', hint: '有 PlantNet API Key 就走云端，没有则自动改用本地检测' },
+};
+
+/** 根据用户偏好和是否配置了 Key，决定这次实际用哪个引擎 */
+function resolveEngine() {
+    const pref = state.settings.engine || 'auto';
+    if (pref === 'local' || pref === 'cloud') return pref;
+    return state.settings.apiKey ? 'cloud' : 'local';
+}
+
+function updateEngineHint() {
+    const sel = document.getElementById('engineSelect');
+    const hint = document.getElementById('engineHint');
+    const pref = state.settings.engine || 'auto';
+    if (sel) sel.value = pref;
+    if (!hint) return;
+    const cfg = ENGINES[pref] || ENGINES.auto;
+    hint.textContent = pref === 'auto'
+        ? `${cfg.hint}（本次将使用：${ENGINES[resolveEngine()].label}）`
+        : cfg.hint;
+}
+
+/** 本地 YOLOv8 检测：把检测结果适配成与云端一致的 schema，复用同一套渲染 */
+async function recognizeLocal(imageBase64) {
+    let blob;
+    try {
+        blob = await (await fetch(imageBase64)).blob();
+    } catch {
+        throw new Error('图片读取失败，请重新上传');
+    }
+
+    const fd = new FormData();
+    fd.append('image', blob, 'upload.jpg');
+    fd.append('conf', '0.25');
+
+    let resp;
+    try {
+        resp = await fetch('/api/detect', { method: 'POST', body: fd });
+    } catch (netErr) {
+        throw new Error('连不上本地服务。请确认已运行 start.bat / app.py，并访问 http://127.0.0.1:5000/');
+    }
+
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data.success) {
+        throw new Error(data.error || `本地检测失败 (HTTP ${resp.status})`);
+    }
+
+    const dets = (data.detections || []).slice(0, 10);
+    return {
+        engine: 'local',
+        engineLabel: '本地 YOLOv8',
+        annotatedImage: data.image_base64 || '',
+        inferenceTime: data.inference_time,
+        bestMatch: '',
+        results: dets.length
+            ? dets.map(d => ({
+                name: d.class,
+                commonNames: [],
+                scientificName: '',
+                score: d.confidence,
+                family: '',
+                genus: '',
+                description: `bbox: ${d.bbox.join(', ')}`,
+            }))
+            : [{ name: '无法识别', score: 0 }],
+    };
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -318,6 +397,16 @@ async function recognizePlant(imageBase64) {
 // ═══════════════════════════════════════════════════════════
 function initRecognize() {
     document.getElementById('btnRecognize')?.addEventListener('click', startRecognition);
+
+    const sel = document.getElementById('engineSelect');
+    if (sel) {
+        sel.addEventListener('change', () => {
+            state.settings.engine = sel.value;
+            saveSettings();
+            updateEngineHint();
+        });
+    }
+    updateEngineHint();
 }
 
 async function startRecognition() {
@@ -325,23 +414,27 @@ async function startRecognition() {
         showToast('请先上传植物图片', 'warning');
         return;
     }
-    if (!state.settings.apiKey) {
-        showToast('请先在"系统设置"中配置 PlantNet API Key', 'warning');
+    if (state.isRecognizing) return;
+
+    const engine = resolveEngine();
+    if (engine === 'cloud' && !state.settings.apiKey) {
+        showToast('云端识别需要 PlantNet API Key；也可以把「识别引擎」切换成「本地」', 'warning');
         navigateTo('settings');
         return;
     }
-    if (state.isRecognizing) return;
 
     state.isRecognizing = true;
-    showLoading('正在识别植物...');
+    showLoading(engine === 'local' ? '正在本地检测...' : '正在识别植物...');
 
     try {
-        const result = await recognizePlant(state.currentImageBase64);
+        const result = engine === 'local'
+            ? await recognizeLocal(state.currentImageBase64)
+            : await recognizePlant(state.currentImageBase64);
         state.currentResults = result;
         displayResults(result);
         saveToHistory(result);
         updateDashboard();
-        showToast('识别完成！', 'success');
+        showToast(engine === 'local' ? '本地检测完成！' : '识别完成！', 'success');
     } catch (err) {
         console.error('Recognition error:', err);
         showToast(`识别失败: ${err.message}`, 'error');
@@ -364,8 +457,19 @@ function displayResults(result) {
     }
 
     const bestMatch = result.bestMatch || '';
+    const engineLabel = result.engineLabel || (result.engine === 'local' ? '本地 YOLOv8' : '云端 PlantNet');
+    const timeText = (result.inferenceTime != null) ? ` · ${result.inferenceTime}s` : '';
 
     resultsBody.innerHTML = `
+        <div style="display:flex;justify-content:center;padding:2px 0 8px;">
+            <span style="font-size:12px;padding:3px 12px;border-radius:12px;background:#f1f5f9;color:#64748b;border:1px solid #e2e8f0;">
+                <i class="fas fa-microchip"></i> 识别引擎：${engineLabel}${timeText}
+            </span>
+        </div>
+        ${result.annotatedImage ? `<div style="padding:2px 0 10px;text-align:center;">
+            <img src="${result.annotatedImage}" alt="检测标注图" style="max-width:100%;max-height:240px;border-radius:10px;border:1px solid #e2e8f0;">
+            <div style="font-size:11px;color:#94a3b8;margin-top:4px;">本地模型标注结果</div>
+        </div>` : ''}
         ${bestMatch ? `<div style="padding:4px 0 8px;font-size:14px;color:var(--primary);font-weight:600;text-align:center;">
             <i class="fas fa-star"></i> 最佳匹配: ${bestMatch}</div>` : ''}
         ${plants.map((plant, i) => {
@@ -1243,6 +1347,7 @@ function loadSettings() {
 
 function saveSettings() {
     localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(state.settings));
+    try { updateEngineHint(); } catch { /* 初始化阶段可能还没有 DOM */ }
 }
 
 function updateApiStatusUI() {
