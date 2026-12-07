@@ -53,6 +53,10 @@
 
 ## 快速开始
 
+**最省事：双击 `start.bat`** —— 它会自动检查 Python、装缺失的依赖、释放 5000 端口、启动服务并打开浏览器。
+
+手动启动：
+
 ```bash
 # 1. 安装依赖
 pip install -r requirements.txt
@@ -64,6 +68,9 @@ python app.py
 #    工作台    http://127.0.0.1:5000/
 #    本地检测  http://127.0.0.1:5000/detect
 ```
+
+> `start.bat` 内的中文提示按 **GBK（cp936）** 编码保存，并在开头执行了 `chcp 936`，
+> 所以双击运行时中文不会乱码；用编辑器打开时如果看到乱码，把编码切成 GBK 即可。
 
 首次做本地检测时，ultralytics 会自动下载 `yolov8n.pt`（约 6 MB）。
 

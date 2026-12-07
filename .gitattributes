@@ -6,6 +6,8 @@
 *.jpeg  binary
 *.gif   binary
 *.zip   binary
+# start.bat 用 GBK 编码 + CRLF，交给 git 原样保存
+*.bat   binary
 
 # 源码统一 LF
 *.py    text eol=lf

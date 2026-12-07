@@ -32,10 +32,10 @@ import numpy as np
 import requests
 from flask import Flask, jsonify, request, send_from_directory
 
-# Windows 中文控制台默认是 GBK，打印 emoji 会抛 UnicodeEncodeError，这里兜底
+# Windows 中文控制台默认是 GBK：这里保持原生编码，只把无法编码的字符替换掉，避免直接崩溃
 for _stream in (sys.stdout, sys.stderr):
     try:
-        _stream.reconfigure(encoding="utf-8", errors="replace")
+        _stream.reconfigure(errors="replace")
     except Exception:
         pass
 
