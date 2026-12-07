@@ -19,13 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
----
-
-本许可仅覆盖本仓库中由作者编写的代码与文档。
-
-第三方内容仍遵循其各自的许可证：
-- Ultralytics YOLOv8（https://github.com/ultralytics/ultralytics）采用 AGPL-3.0；
-  本仓库的本地检测功能依赖并封装了它，`runs/` 下的权重也是由 YOLOv8 训练产生。
-- PlantNet API（https://plantnet.org）由第三方提供，使用需遵守其服务条款。
-- Chart.js（MIT）、Font Awesome（CC BY 4.0 / SIL OFL 1.1）通过 CDN 引入。

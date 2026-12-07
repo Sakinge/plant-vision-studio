@@ -169,3 +169,6 @@ Chart.js、Font Awesome、Google Fonts 都从 CDN 加载，离线环境下页面
 ## 许可
 
 [MIT License](LICENSE) —— 由我编写的代码与文档可自由使用，保留版权声明即可。
+
+第三方组件（YOLOv8 为 AGPL-3.0、PlantNet 服务条款、Chart.js 等 CDN 资源）的许可证与边界，见
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
