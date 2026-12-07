@@ -31,6 +31,7 @@ const state = {
     currentImageFile: null,     // File object for API upload
     currentResults: null,       // last API result
     isRecognizing: false,
+    localAvailable: null,       // 后端是否装了 ultralytics（/api/health 返回）
     settings: {
         apiKey: '',
         engine: 'auto',      // auto | cloud | local
@@ -327,20 +328,38 @@ const ENGINES = {
     auto: { label: '自动', hint: '有 PlantNet API Key 就走云端，没有则自动改用本地检测' },
 };
 
-/** 根据用户偏好和是否配置了 Key，决定这次实际用哪个引擎 */
+/** 根据用户偏好和「Key / 本地引擎是否可用」决定这次实际用哪个引擎 */
 function resolveEngine() {
     const pref = state.settings.engine || 'auto';
     if (pref === 'local' || pref === 'cloud') return pref;
-    return state.settings.apiKey ? 'cloud' : 'local';
+    // auto：有 Key 优先云端；没有 Key 时，本地引擎可用就用本地，否则仍走云端（让用户看到需要 Key 的提示）
+    if (state.settings.apiKey) return 'cloud';
+    return state.localAvailable === false ? 'cloud' : 'local';
 }
 
 function updateEngineHint() {
     const sel = document.getElementById('engineSelect');
     const hint = document.getElementById('engineHint');
     const pref = state.settings.engine || 'auto';
-    if (sel) sel.value = pref;
+    const localOff = state.localAvailable === false;
+
+    if (sel) {
+        sel.value = pref;
+        const localOpt = sel.querySelector('option[value="local"]');
+        if (localOpt) {
+            localOpt.disabled = localOff;
+            localOpt.textContent = localOff
+                ? '本地 · YOLOv8（未安装 ultralytics）'
+                : '本地 · YOLOv8 检测';
+        }
+    }
     if (!hint) return;
+
     const cfg = ENGINES[pref] || ENGINES.auto;
+    if (localOff) {
+        hint.innerHTML = `${cfg.hint}<br><span style="color:#b45309;">⚠️ 当前未检测到本地引擎（缺 ultralytics）：<code>pip install ultralytics</code></span>`;
+        return;
+    }
     hint.textContent = pref === 'auto'
         ? `${cfg.hint}（本次将使用：${ENGINES[resolveEngine()].label}）`
         : cfg.hint;
@@ -420,6 +439,10 @@ async function startRecognition() {
     if (engine === 'cloud' && !state.settings.apiKey) {
         showToast('云端识别需要 PlantNet API Key；也可以把「识别引擎」切换成「本地」', 'warning');
         navigateTo('settings');
+        return;
+    }
+    if (engine === 'local' && state.localAvailable === false) {
+        showToast('本地引擎还没装：命令行执行 pip install ultralytics 后重启服务', 'error');
         return;
     }
 
@@ -1392,6 +1415,9 @@ async function checkServiceHealth() {
     try {
         const resp = await fetch('/api/health', { cache: 'no-store' });
         if (!resp.ok) throw new Error(String(resp.status));
+        const info = await resp.json().catch(() => ({}));
+        state.localAvailable = !!(info.engines && info.engines.local_yolo);
+        updateEngineHint();
         return true;
     } catch (err) {
         showServiceBanner(

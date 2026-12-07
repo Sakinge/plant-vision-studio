@@ -221,10 +221,21 @@ python app.py          # 或双击 start.bat
 - 返回 `401` → Key 本身有问题：请到 [plantnet.org](https://plantnet.org) 确认 Key 是否启用、有没有复制多空格；
 - 返回 `200` → Key 可用，识别失败就是别的原因（比如免费额度用完，会返回 `429`）。
 
-**Q：`/api/detect` 返回"未安装 ultralytics"？**
+**Q：提示"未安装 ultralytics"／本地检测用不了？**
 
-本地检测引擎需要额外依赖：`pip install ultralytics`（会自动装 PyTorch，约几百 MB）。
-没装时工作台照常可用，只是本地检测页不可用。
+本地引擎需要额外依赖（会连带装 PyTorch，**约 2.5 GB**）：
+
+```bash
+pip install ultralytics -i https://pypi.tuna.tsinghua.edu.cn/simple
+```
+
+装完**重启服务**即可。没装时程序不会报错崩溃：
+
+- 页面顶部的「识别引擎」里，**本地选项会被置灰**并标注「未安装 ultralytics」；
+- 引擎选「自动」时，因为没有 Key 且有本地不可用，会退回云端并提示先配 Key；
+- `start.bat` 每次启动也会检测并提示这一条，但不会阻塞启动。
+
+也就是说：**不装也能用**（走云端 PlantNet），装了才多出本地检测这条腿。
 
 ## 来源与版权
 

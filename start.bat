@@ -31,6 +31,15 @@ if errorlevel 1 (
     )
 )
 
+REM ---------- 2.5 检查 ultralytics（本地检测需要，可选）----------
+python -c "import ultralytics" >nul 2>&1
+if errorlevel 1 (
+    echo [提示] 未检测到 ultralytics，本地 YOLOv8 检测暂不可用。
+    echo        需要本地检测就运行: pip install ultralytics  约 2.5 GB
+    echo        不装也可以用云端 PlantNet 识别，或在网页里把引擎切到云端。
+    echo.
+)
+
 REM ---------- 3. 释放 5000 端口 ----------
 for /f "tokens=5" %%a in ('netstat -ano ^| findstr ":5000" ^| findstr "LISTENING" 2^>nul') do (
     echo [提示] 端口 5000 被进程 %%a 占用，正在结束它...
