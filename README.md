@@ -3,11 +3,13 @@
 > 一个 Flask 服务，两个识别引擎：**云端物种识别**（PlantNet API）+ **本地目标检测**（YOLOv8）。
 > 前端是一套 5 页的单页应用，带 10+ 个 Chart.js 图表、识别历史与数据统计。
 
-<!-- 截图待补：截好后把下面的注释换成图片，文件名见 docs/screenshots/README.md -->
-<!--
 ![控制面板](docs/screenshots/01-dashboard.png)
-![智能识别](docs/screenshots/02-recognize.png)
--->
+
+| 智能识别（引擎可切换） | 系统设置 |
+|---|---|
+| ![](docs/screenshots/02-recognize.png) | ![](docs/screenshots/03-settings.png) |
+
+> 第二张截图里的红字提示，就是「没装 ultralytics 时本地引擎自动置灰并给出安装命令」的降级逻辑。
 
 ---
 
