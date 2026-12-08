@@ -3,15 +3,54 @@
 > 一个 Flask 服务，两个识别引擎：**云端物种识别**（PlantNet API）+ **本地目标检测**（YOLOv8）。
 > 前端是一套 5 页的单页应用，带 10+ 个 Chart.js 图表、识别历史与数据统计。
 
+> 🌐 **在线演示**：**<https://plant.sakinge.com>** （云端识别版 · HTTPS）
+
 ![控制面板](docs/screenshots/01-dashboard.png)
 
 | 智能识别（引擎可切换） | 系统设置 |
 |---|---|
 | ![](docs/screenshots/02-recognize.png) | ![](docs/screenshots/03-settings.png) |
 
-> 第二张截图里的红字提示，就是「没装 ultralytics 时本地引擎自动置灰并给出安装命令」的降级逻辑。
+> 第二张截图来自**本地完整版**：红字提示是「没装 ultralytics 时本地引擎自动置灰并给出安装命令」的降级逻辑。
+> 线上精简版只走云端，界面上不显示这个下拉。
 
 ---
+
+## 线上部署
+
+已经部署到公网，可以直接打开体验：
+
+| 项 | 内容 |
+|---|---|
+| 地址 | **<https://plant.sakinge.com>** |
+| 域名 / 证书 | 自有域名 + Let's Encrypt 免费证书（TLS 1.3，自动续期） |
+| 服务器 | Ubuntu + **Nginx 反向代理** → Flask 应用 |
+| 线上版本 | **云端识别版**：只启用 PlantNet 物种识别（识别页没有引擎切换下拉） |
+| 为什么不启用本地引擎 | 服务器内存有限。本地 YOLOv8 需要 PyTorch（约 2.5 GB 依赖 + 推理时占用内存），线上没有安装 |
+
+> **线上 ≠ 仓库全部功能**：线上部署的是只接云端的精简版，用于展示界面与识别流程；
+> 仓库里的代码是后来合并的**双引擎完整版**（云端 / 本地可切换 + 缺 ultralytics 时自动降级 + 15 项前端逻辑测试）。
+> 把仓库 clone 到本地跑，就能看到下方截图里那个带「识别引擎」下拉的完整界面。
+
+部署要点（参考配置，端口按服务器实际情况调整）：
+
+```nginx
+# Nginx 反向代理片段
+server {
+    listen 443 ssl http2;
+    server_name plant.sakinge.com;
+    # ssl_certificate ...（certbot 自动生成）
+
+    location / {
+        proxy_pass http://127.0.0.1:5000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+证书用 `certbot --nginx -d plant.sakinge.com` 一条命令申请并自动配置续期。
 
 ## 它是什么
 
@@ -217,11 +256,19 @@ plant-vision-studio/
 
 物种识别能力全部来自 PlantNet，免费额度有限；**没有 Key 时把引擎切到「本地」或用「自动」即可用本地 YOLOv8 完成检测**，功能不会瘫痪，只是拿不到物种学名。
 
-**3. 前端依赖 CDN**
+**3. 线上是精简版，和仓库完整版有差异**
+
+公网部署为了省服务器内存，**只启用了云端 PlantNet 识别**，没有装 PyTorch / ultralytics，因此：
+
+- 线上识别页没有「识别引擎」下拉，也没有 `/detect` 本地检测页；
+- 仓库里的完整版包含引擎切换、本地 YOLOv8 检测、缺依赖时的降级提示；
+- 两者共用同一套界面结构与数据模型，差异只在「启用了几个引擎」。
+
+**4. 前端依赖 CDN**
 
 Chart.js、Font Awesome、Google Fonts 都从 CDN 加载，离线环境下页面样式和图表会缺失。
 
-**4. 数据存在浏览器里**
+**5. 数据存在浏览器里**
 
 识别历史、设置都存在 `localStorage`，清缓存会丢，没有后端数据库。
 
