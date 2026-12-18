@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Runtime artifacts
+uploads/
+outputs/
+datasets/
+dataset.zip
+
+# Intermediate training weights (keep runs/**/best.pt)
+runs/**/weights/last.pt
+*.pt.tmp
+wandb/
+
+# Secrets
+.env
+.env.*
+*.key
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

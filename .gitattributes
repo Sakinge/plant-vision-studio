@@ -1,0 +1,17 @@
+# Do not convert line endings for binary files
+*.pt    binary
+*.onnx  binary
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.zip   binary
+# start.bat uses CRLF; keep as binary in git
+*.bat   binary
+
+# Normalize source files to LF
+*.py    text eol=lf
+*.html  text eol=lf
+*.css   text eol=lf
+*.js    text eol=lf
+*.md    text eol=lf

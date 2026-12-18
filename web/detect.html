@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Local Object Detection · YOLOv8</title>
+    <link rel="stylesheet" href="css/detect.css">
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌿</text></svg>">
+</head>
+<body>
+
+<!-- ========== Header ========== -->
+<header class="header">
+    <div class="header-content">
+        <h1>🔍 Local Object Detection <span style="font-size:.55em;opacity:.75;">YOLOv8</span></h1>
+        <p>Local model inference, no cloud API required &nbsp;·&nbsp; <a href="/" style="color:#fff;text-decoration:underline;">← Back to PlantVision Workbench</a></p>
+    </div>
+</header>
+
+<!-- ========== Controls ========== -->
+<div class="controls-bar">
+    <div class="control-group">
+        <label for="model-select">🧠 Model:</label>
+        <select id="model-select">
+            <option value="">Loading...</option>
+        </select>
+    </div>
+    <div class="control-group">
+        <label for="conf-slider">🎯 Confidence Threshold:</label>
+        <input type="range" id="conf-slider" min="5" max="95" value="25" step="5">
+        <span class="confidence-value" id="conf-value">0.25</span>
+    </div>
+</div>
+
+<!-- ========== Main Content ========== -->
+<div class="container">
+
+    <!-- Left: Upload Area -->
+    <div class="card" id="upload-card">
+        <div class="card-title">📤 Upload Image</div>
+        <div class="upload-zone" id="upload-zone">
+            <div class="upload-icon">🖼️</div>
+            <h3>Drag &amp; drop an image here</h3>
+            <p class="hint">or click to browse &nbsp;|&nbsp; Supports JPG / PNG / WEBP / BMP / TIFF, &le; 16 MB</p>
+            <p class="hint" style="margin-top:2px;">You can also paste with Ctrl+V</p>
+            <input type="file" id="file-input" accept="image/*">
+        </div>
+        <!-- Loading -->
+        <div class="loading-overlay hidden" id="loading-overlay">
+            <div class="spinner"></div>
+            <p class="loading-text">AI is analyzing...</p>
+        </div>
+        <!-- Preview -->
+        <div class="preview-container hidden" id="preview-container">
+            <div class="preview-box">
+                <div class="preview-label">📷 Original Image</div>
+                <img id="original-img" src="" alt="Original image">
+            </div>
+            <div class="preview-box">
+                <div class="preview-label">🔍 Detection Result</div>
+                <img id="detected-img" src="" alt="Detection result">
+            </div>
+        </div>
+    </div>
+
+    <!-- Right: Results -->
+    <div class="card" id="results-card">
+        <div class="card-title">📊 Detection Results <span id="result-count" style="font-weight:400;color:var(--gray-400);"></span></div>
+
+        <!-- Empty state -->
+        <div class="empty-state" id="empty-state">
+            <div class="icon">🔬</div>
+            <p>Upload a plant image to start detection</p>
+        </div>
+
+        <!-- Results -->
+        <ul class="detection-list hidden" id="detection-list"></ul>
+
+        <!-- No detections -->
+        <div class="empty-state hidden" id="no-detection-state">
+            <div class="icon">🤔</div>
+            <p>No plant objects detected</p>
+            <p style="font-size:.82rem;margin-top:4px;">Try lowering the confidence threshold</p>
+        </div>
+    </div>
+
+</div>
+
+<div class="footer">Powered by YOLOv8 &bull; CPU Inference</div>
+
+<script src="js/detect.js"></script>
+</body>
+</html>
